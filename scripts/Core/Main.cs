@@ -1,6 +1,8 @@
+using System;
 using CXRacers.Race;
 using CXRacers.Tracks;
 using CXRacers.UI;
+using CXRacers.Streaming;
 using Godot;
 
 namespace CXRacers.Core;
@@ -17,11 +19,15 @@ public partial class Main : Node
         //   godot -- --screen=settings --screenshot=/tmp/settings.png
         // --screen: menu | settings | vote | race[:track_id]
         // --screenshot: save the window after ~2 seconds and quit.
+        // --join=alice,bob: pretend these viewers typed !join (to test viewer karts without a stream).
         string screen = "menu", screenshot = "";
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             if (arg.StartsWith("--screen=")) screen = arg["--screen=".Length..];
             else if (arg.StartsWith("--screenshot=")) screenshot = arg["--screenshot=".Length..];
+            else if (arg.StartsWith("--join="))
+                foreach (var name in arg["--join=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    StreamHub.Instance.InjectLocal($"{name.Trim()}: !join");
         }
 
         if (screen == "settings") ShowSettings();

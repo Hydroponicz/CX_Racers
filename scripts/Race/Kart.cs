@@ -109,7 +109,9 @@ public partial class Kart : CharacterBody3D
     public void SetViewer(ViewerRacer viewer)
     {
         Viewer = viewer;
-        if (_nameTag == null || viewer == null) return;
+        if (viewer == null) return;
+        RacerName = viewer.Name; // standings, results and the chat bot all use RacerName
+        if (_nameTag == null) return;
         _nameTag.Text = viewer.Name;
         _nameTag.Modulate = StreamHub.PlatformColor(viewer.Platform).Lightened(0.2f);
     }
