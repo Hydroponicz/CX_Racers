@@ -33,6 +33,11 @@ const relay = new Relay(kick, {
   releaseAfterMs: Number(process.env.RELEASE_AFTER_MS) || undefined,
 });
 
+// Webhook activity, shown on the health page so problems can be seen without reading logs.
+const webhooks = { received: 0, rejected_signature: 0, chat_delivered: 0, chat_no_game: 0, errors: 0, last_received_at: null, last_rejected_at: null };
+const firstChatLogged = new Set();
+let lastRejectLog = 0;
+
 const MAX_BODY = 64 * 1024;
 const MAX_AGE_MS = 10 * 60_000; // reject replays of old webhooks
 
@@ -40,7 +45,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://relay');
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, service: 'cx-racers-kick-relay', ...relay.stats() }));
+    res.end(JSON.stringify({ ok: true, service: 'cx-racers-kick-relay', ...relay.stats(), bot_login: Boolean(PUBLIC_URL), webhooks }));
     return;
   }
   if (req.method === 'GET' && url.pathname === '/kick/login') {
@@ -73,13 +78,36 @@ const server = http.createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const raw = Buffer.concat(chunks);
+    webhooks.received++;
+    webhooks.last_received_at = new Date().toISOString();
     try {
-      if (!(await kick.verifyWebhook(req.headers, raw))) { res.writeHead(401).end(); return; }
+      if (!(await kick.verifyWebhook(req.headers, raw))) {
+        webhooks.rejected_signature++;
+        webhooks.last_rejected_at = webhooks.last_received_at;
+        if (Date.now() - lastRejectLog > 60_000) {
+          lastRejectLog = Date.now();
+          console.error(`Webhook rejected: bad or missing Kick signature (type=${req.headers['kick-event-type'] ?? '-'})`);
+        }
+        res.writeHead(401).end();
+        return;
+      }
       const sentAt = Date.parse(req.headers['kick-event-message-timestamp']);
-      if (Number.isFinite(sentAt) && Math.abs(Date.now() - sentAt) > MAX_AGE_MS) { res.writeHead(200).end(); return; }
-      relay.handleEvent(req.headers['kick-event-type'], req.headers['kick-event-message-id'], JSON.parse(raw.toString('utf8')));
+      if (Number.isFinite(sentAt) && Math.abs(Date.now() - sentAt) > MAX_AGE_MS) {
+        console.error(`Webhook dropped: timestamp ${req.headers['kick-event-message-timestamp']} is too old (clock skew?)`);
+        res.writeHead(200).end();
+        return;
+      }
+      const payload = JSON.parse(raw.toString('utf8'));
+      const delivered = relay.handleEvent(req.headers['kick-event-type'], req.headers['kick-event-message-id'], payload);
+      if (delivered > 0) webhooks.chat_delivered++; else webhooks.chat_no_game++;
+      const slug = payload?.broadcaster?.channel_slug ?? payload?.broadcaster?.user_id;
+      if (!firstChatLogged.has(slug)) {
+        firstChatLogged.add(slug);
+        console.log(`First webhook since start for ${slug} (${req.headers['kick-event-type']}): sent to ${delivered} game(s)`);
+      }
       res.writeHead(200).end();
     } catch (e) {
+      webhooks.errors++;
       console.error('Webhook error:', e.message);
       res.writeHead(500).end();
     }

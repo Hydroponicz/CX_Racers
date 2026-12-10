@@ -107,3 +107,16 @@ test('KickApi gets an app token and refreshes the public key on a failed check',
   assert.equal(await api.verifyWebhook(headers, body), true);
   assert.equal(keyCalls, 2);
 });
+
+test('re-subscribes when Kick has dropped a subscription', async () => {
+  const kick = fakeKick();
+  let kickHas = true;
+  kick.listChatSubscriptions = async () => (kickHas ? [{ id: 'sub-1' }] : []);
+  const relay = new Relay(kick, { verifyEveryMs: -1, log: () => {} });
+  await relay.addSocket(new FakeSocket(), 'hydroponicz', 'a');
+  await relay.addSocket(new FakeSocket(), 'hydroponicz', 'b');
+  assert.equal(kick.calls.filter((c) => c[0] === 'subscribe').length, 1, 'still there: reused');
+  kickHas = false; // e.g. webhooks were switched off and on in the Kick app
+  await relay.addSocket(new FakeSocket(), 'hydroponicz', 'c');
+  assert.equal(kick.calls.filter((c) => c[0] === 'subscribe').length, 2);
+});

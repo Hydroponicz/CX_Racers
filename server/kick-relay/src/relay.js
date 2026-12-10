@@ -15,12 +15,13 @@ export class Relay {
     maxChannels = 900,              // Kick allows 1,000 chat subscriptions for unverified apps
     maxSocketsPerChannel = 5,
     maxSocketsPerIp = 10,
+    verifyEveryMs = 60_000,         // re-check with Kick that a reused subscription still exists
     log = console.log,
   } = {}) {
     this.kick = kick;
     this.bot = bot;
     if (bot) bot.onLinkChanged = (id) => this.sendBotStatus(id);
-    this.opts = { releaseAfterMs, maxChannels, maxSocketsPerChannel, maxSocketsPerIp };
+    this.opts = { releaseAfterMs, maxChannels, maxSocketsPerChannel, maxSocketsPerIp, verifyEveryMs };
     this.log = log;
     /** @type {Map<number, {slug:string, sockets:Set<any>, subscriptionId:string|null, releaseTimer:any, pending:Promise<void>|null}>} */
     this.channels = new Map();
@@ -93,10 +94,25 @@ export class Relay {
   }
 
   async ensureSubscribed(id, entry) {
+    // Kick drops subscriptions on its own (webhooks switched off in the app, or a webhook failing
+    // for a day), so when a game connects, check that a subscription we made earlier still exists.
+    if (entry.subscriptionId && Date.now() - (entry.verifiedAt ?? 0) > this.opts.verifyEveryMs) {
+      try {
+        const subs = await this.kick.listChatSubscriptions(id);
+        if (!subs.some((sub) => sub.id === entry.subscriptionId)) {
+          this.log(`Kick no longer has the chat subscription for ${entry.slug} (${id}); subscribing again`);
+          entry.subscriptionId = null;
+        } else {
+          entry.verifiedAt = Date.now();
+        }
+      } catch (e) {
+        this.log(`Could not check the chat subscription for ${entry.slug}: ${e.message}`);
+      }
+    }
     if (entry.subscriptionId) return;
     if (!entry.pending) {
       entry.pending = this.kick.subscribeChat(id)
-        .then((subId) => { entry.subscriptionId = subId; this.log(`Subscribed to chat of ${entry.slug} (${id})`); })
+        .then((subId) => { entry.subscriptionId = subId; entry.verifiedAt = Date.now(); this.log(`Subscribed to chat of ${entry.slug} (${id})`); })
         .finally(() => { entry.pending = null; });
     }
     try {

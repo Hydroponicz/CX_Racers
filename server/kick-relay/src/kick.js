@@ -137,8 +137,9 @@ export class KickApi {
     return channel?.broadcaster_user_id ? { broadcaster_user_id: channel.broadcaster_user_id, slug: channel.slug ?? slug } : null;
   }
 
-  async listChatSubscriptions() {
-    const json = await this.api('GET', '/public/v1/events/subscriptions');
+  async listChatSubscriptions(broadcasterUserId) {
+    const query = broadcasterUserId ? `?broadcaster_user_id=${encodeURIComponent(broadcasterUserId)}` : '';
+    const json = await this.api('GET', `/public/v1/events/subscriptions${query}`);
     return (json?.data ?? []).filter((s) => s.event === CHAT_EVENT);
   }
 
@@ -162,7 +163,9 @@ export class KickApi {
   async getPublicKey(forceRefresh = false) {
     const stale = Date.now() - this.publicKeyFetched > 6 * 3600_000;
     if (this.publicKey && !forceRefresh && !stale) return this.publicKey;
-    const res = await this.fetch(`${this.apiBase}/public/v1/public-key`, { headers: { Accept: 'application/json' } });
+    const res = await this.fetch(`${this.apiBase}/public/v1/public-key`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${await this.appToken()}` },
+    });
     if (!res.ok) throw new Error(`Kick public key request failed: HTTP ${res.status}`);
     const json = await res.json();
     const pem = json?.data?.public_key;
