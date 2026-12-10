@@ -221,19 +221,9 @@ public partial class TrackBuilder : Node3D
             }
         }
 
-        var roadMat = new StandardMaterial3D
-        {
-            AlbedoColor = Definition.RoadColor,
-            Roughness = 0.85f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-        };
-        var colorMat = new StandardMaterial3D
-        {
-            VertexColorUseAsAlbedo = true,
-            Roughness = 0.7f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-        };
-        var wallMat = (StandardMaterial3D)colorMat.Duplicate();
+        var roadMat = TrackLook.Road(Definition);
+        var colorMat = TrackLook.Painted(0.7f);
+        var wallMat = TrackLook.Painted(0.8f);
         if (Definition.Night)
         {
             wallMat.EmissionEnabled = true;
@@ -294,7 +284,7 @@ public partial class TrackBuilder : Node3D
         ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, GroundY) } });
         ground.AddChild(new MeshInstance3D
         {
-            Mesh = new PlaneMesh { Size = new Vector2(4000, 4000), Material = new StandardMaterial3D { AlbedoColor = Definition.GroundColor, Roughness = 1f } },
+            Mesh = new PlaneMesh { Size = new Vector2(4000, 4000), Material = TrackLook.Ground(Definition) },
             Position = new Vector3(0, GroundY, 0),
         });
         AddChild(ground);
@@ -394,7 +384,7 @@ public partial class TrackBuilder : Node3D
             }
         }
 
-        var top = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.6f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        var top = TrackLook.Painted(0.6f);
         int i = 0;
         foreach (float offset in offsets)
         {
@@ -515,9 +505,10 @@ public partial class TrackBuilder : Node3D
         min -= new Vector3(140, 0, 140);
         max += new Vector3(140, 0, 140);
 
+        bool trees = Definition.Scenery == SceneryKind.Trees;
         Mesh mesh = Definition.Scenery switch
         {
-            SceneryKind.Trees => new CylinderMesh { TopRadius = 0f, BottomRadius = 2.2f, Height = 9f, RadialSegments = 8 },
+            SceneryKind.Trees => PineCanopy(),
             SceneryKind.Rocks => new SphereMesh { Radius = 2.5f, Height = 3.5f, RadialSegments = 7, Rings = 4 },
             _ => new BoxMesh { Size = new Vector3(8, 1, 8) },
         };
@@ -543,65 +534,113 @@ public partial class TrackBuilder : Node3D
             var basis = Basis.Identity.Rotated(Vector3.Up, rng.NextSingle() * Mathf.Tau);
             float height = Definition.Scenery switch
             {
-                SceneryKind.Trees => 9f * scale,
+                SceneryKind.Trees => 0f, // tree meshes sit on their base
                 SceneryKind.Rocks => 3.5f * scale,
                 _ => 6f + rng.NextSingle() * 40f,
             };
-            basis = Definition.Scenery == SceneryKind.Buildings
-                ? basis.Scaled(new Vector3(scale, height, scale))
-                : basis.Scaled(Vector3.One * scale);
-            pos.Y = GroundY + height / 2f * (Definition.Scenery == SceneryKind.Rocks ? 0.5f : 1f);
+            basis = Definition.Scenery switch
+            {
+                SceneryKind.Buildings => basis.Scaled(new Vector3(scale, height, scale)),
+                SceneryKind.Rocks => basis.Scaled(new Vector3(scale * (0.8f + rng.NextSingle() * 0.6f), scale * (0.6f + rng.NextSingle() * 0.5f), scale)),
+                _ => basis.Scaled(Vector3.One * scale),
+            };
+            pos.Y = GroundY + height / 2f * (Definition.Scenery == SceneryKind.Rocks ? 0.45f : 1f);
             transforms.Add(new Transform3D(basis, pos));
         }
 
+        AddChild(new MultiMeshInstance3D { Name = "Scenery", Multimesh = MakeMultiMesh(mesh, transforms, rng, Definition.SceneryColor, 0.75f, 0.5f) });
+        if (trees)
+        {
+            var trunk = new CylinderMesh { TopRadius = 0.28f, BottomRadius = 0.42f, Height = 2.6f, RadialSegments = 6 };
+            trunk.SurfaceSetMaterial(0, new StandardMaterial3D { AlbedoColor = new Color("6b4a2f"), Roughness = 1f });
+            var trunkTransforms = transforms.ConvertAll(t => t.TranslatedLocal(new Vector3(0, 1.3f, 0)));
+            AddChild(new MultiMeshInstance3D { Name = "Trunks", Multimesh = MakeMultiMesh(trunk, trunkTransforms, null, Colors.White, 1, 0) });
+        }
+        BuildFoliage(rng);
+    }
+
+    /// <summary>Three stacked, slightly rotated cones: a chunky storybook pine. Base at y = 0.</summary>
+    private static Mesh PineCanopy()
+    {
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        (float Radius, float Height, float Y)[] tiers = [(2.6f, 4.2f, 4.0f), (2.0f, 3.6f, 6.0f), (1.3f, 3.0f, 7.9f)];
+        int i = 0;
+        foreach (var (r, h, y) in tiers)
+        {
+            var cone = new CylinderMesh { TopRadius = 0f, BottomRadius = r, Height = h, RadialSegments = 7, Rings = 1 };
+            st.AppendFrom(cone, 0, new Transform3D(Basis.Identity.Rotated(Vector3.Up, i++ * 0.45f), new Vector3(0, y, 0)));
+        }
+        st.GenerateNormals(); // flat-ish faceted shading reads as hand-made
+        return st.Commit();
+    }
+
+    private static MultiMesh MakeMultiMesh(Mesh mesh, List<Transform3D> transforms, Random rng, Color tint, float shadeMin, float shadeRange)
+    {
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseColors = true,
+            UseColors = rng != null,
             Mesh = mesh,
             InstanceCount = transforms.Count,
         };
         for (int i = 0; i < transforms.Count; i++)
         {
             mm.SetInstanceTransform(i, transforms[i]);
-            float shade = 0.75f + 0.5f * rng.NextSingle();
-            mm.SetInstanceColor(i, Definition.SceneryColor * new Color(shade, shade, shade, 1));
+            if (rng == null) continue;
+            float shade = shadeMin + shadeRange * rng.NextSingle();
+            mm.SetInstanceColor(i, tint * new Color(shade, shade, shade, 1));
         }
-        AddChild(new MultiMeshInstance3D { Name = "Scenery", Multimesh = mm });
+        return mm;
+    }
+
+    /// <summary>Bushes, flowers and grass tufts hugging the outside of the walls: small things that make a place feel lived in.</summary>
+    private void BuildFoliage(Random rng)
+    {
+        if (Definition.Night || Definition.Scenery == SceneryKind.Buildings) return;
+
+        List<Transform3D> Scatter(int count, float near, float far, float minScale, float maxScale, float sink)
+        {
+            var list = new List<Transform3D>();
+            for (int i = 0; i < count; i++)
+            {
+                float offset = rng.NextSingle() * Length;
+                float side = rng.NextSingle() < 0.5f ? -1 : 1;
+                var f = GetFrame(offset, side * (WallOffset + 1.2f + near + rng.NextSingle() * (far - near)));
+                var p = f.Origin;
+                p.Y = GroundY - sink;
+                var c = Curve.GetClosestPoint(p);
+                if (new Vector2(c.X - p.X, c.Z - p.Z).Length() < WallOffset + 1f) continue; // inside a bend: would be on the road
+                float s = minScale + rng.NextSingle() * (maxScale - minScale);
+                list.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, rng.NextSingle() * Mathf.Tau).Scaled(new Vector3(s, s * 0.75f, s)), p));
+            }
+            return list;
+        }
+
+        var leafy = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.95f };
+        // Bushes: lumpy squashed spheres, a shade darker and greener than the ground.
+        var bushColor = Definition.GroundColor.Darkened(0.25f).Lerp(new Color("3d6b2a"), 0.35f);
+        var bush = new SphereMesh { Radius = 1f, Height = 1.6f, RadialSegments = 8, Rings = 5 };
+        bush.SurfaceSetMaterial(0, leafy);
+        AddChild(new MultiMeshInstance3D { Name = "Bushes", Multimesh = MakeMultiMesh(bush, Scatter(Mathf.RoundToInt(Length / 6f), 0.5f, 14f, 0.8f, 1.9f, 0.3f), rng, bushColor, 0.8f, 0.4f) });
+
+        // Flowers on green tracks: tiny bright dots in clumps.
+        if (Definition.GroundColor.G > Definition.GroundColor.R)
+        {
+            var flower = new SphereMesh { Radius = 0.22f, Height = 0.44f, RadialSegments = 6, Rings = 3 };
+            flower.SurfaceSetMaterial(0, new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.6f, EmissionEnabled = true, Emission = new Color(0.15f, 0.12f, 0.1f) });
+            var spots = Scatter(Mathf.RoundToInt(Length / 2.5f), 0.2f, 10f, 0.7f, 1.3f, -0.12f);
+            Color[] petals = [new("ff8fab"), new("ffd43b"), new("ffffff"), new("b197fc"), new("ff922b")];
+            var mm = MakeMultiMesh(flower, spots, rng, Colors.White, 1f, 0f);
+            for (int i = 0; i < spots.Count; i++) mm.SetInstanceColor(i, petals[rng.Next(petals.Length)]);
+            AddChild(new MultiMeshInstance3D { Name = "Flowers", Multimesh = mm, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
     }
 
     private void BuildEnvironment()
     {
-        var sky = new ProceduralSkyMaterial
-        {
-            SkyTopColor = Definition.SkyTop,
-            SkyHorizonColor = Definition.SkyHorizon,
-            GroundHorizonColor = Definition.SkyHorizon,
-            GroundBottomColor = Definition.GroundColor.Darkened(0.4f),
-        };
-        var env = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Sky,
-            Sky = new Sky { SkyMaterial = sky },
-            AmbientLightSource = Godot.Environment.AmbientSource.Sky,
-            AmbientLightEnergy = Definition.Night ? 0.6f : 1f,
-            TonemapMode = Godot.Environment.ToneMapper.Filmic,
-            GlowEnabled = Definition.Night,
-            GlowIntensity = 1.2f,
-            FogEnabled = true,
-            FogLightColor = Definition.SkyHorizon,
-            FogDensity = Definition.Night ? 0.004f : 0.0012f,
-        };
-        AddChild(new WorldEnvironment { Name = "WorldEnvironment", Environment = env });
-        AddChild(new DirectionalLight3D
-        {
-            Name = "Sun",
-            LightColor = Definition.SunColor,
-            LightEnergy = Definition.Night ? 0.35f : 1.1f,
-            ShadowEnabled = true,
-            DirectionalShadowMaxDistance = 220f,
-            RotationDegrees = new Vector3(Definition.SunAngleDeg, 35f, 0),
-        });
+        AddChild(new WorldEnvironment { Name = "WorldEnvironment", Environment = TrackLook.MakeEnvironment(Definition) });
+        TrackLook.AddLights(this, Definition);
     }
 
     // ------------------------------------------------------------------ mesh helpers
