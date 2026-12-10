@@ -19,6 +19,9 @@ public partial class TrackBuilder : Node3D
     public float Length { get; private set; }
     public float HalfWidth => Definition.Width / 2f;
 
+    /// <summary>Height of the ground plane: just below the lowest point of the road (splines can dip below their control points).</summary>
+    public float GroundY { get; private set; } = -0.1f;
+
     /// <summary>Distance from the centre line to the inside face of the walls.</summary>
     public float WallOffset => HalfWidth + KerbWidth;
 
@@ -35,6 +38,7 @@ public partial class TrackBuilder : Node3D
         {
             Curve = MakeCurve(def.Points);
             Length = Curve.GetBakedLength();
+            ComputeGroundY();
             BuildRoad();
             BuildStartLine();
             BuildScenery();
@@ -60,6 +64,13 @@ public partial class TrackBuilder : Node3D
     }
 
     public float GetClosestOffset(Vector3 globalPosition) => Curve.GetClosestOffset(ToLocal(globalPosition));
+
+    private void ComputeGroundY()
+    {
+        float minY = float.MaxValue;
+        foreach (var p in Curve.GetBakedPoints()) minY = Mathf.Min(minY, p.Y);
+        GroundY = Mathf.Min(-0.1f, minY - 0.3f);
+    }
 
     private static Curve3D MakeCurve(Vector3[] pts)
     {
@@ -101,6 +112,7 @@ public partial class TrackBuilder : Node3D
         if (Curve.GetPointPosition(0).DistanceTo(Curve.GetPointPosition(Curve.PointCount - 1)) > 0.5f)
             Curve.AddPoint(Curve.GetPointPosition(0), Curve.GetPointIn(0), Curve.GetPointOut(0));
         Length = Curve.GetBakedLength();
+        ComputeGroundY();
         return true;
     }
 
@@ -136,7 +148,8 @@ public partial class TrackBuilder : Node3D
     {
         var s = SampleCurve(out int n, out float step);
         float hw = HalfWidth, wall = WallOffset;
-        const float wallHeight = 1.1f, wallThickness = 0.8f, groundY = -0.1f;
+        const float wallHeight = 1.1f, wallThickness = 0.8f;
+        float groundY = GroundY;
 
         var road = new SurfaceTool();
         road.Begin(Mesh.PrimitiveType.Triangles);
@@ -269,11 +282,11 @@ public partial class TrackBuilder : Node3D
     private void BuildGround()
     {
         var ground = new StaticBody3D { Name = "Ground", CollisionLayer = TrackLayer, CollisionMask = 0 };
-        ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, -0.1f) } });
+        ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, GroundY) } });
         ground.AddChild(new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = new Vector2(4000, 4000), Material = new StandardMaterial3D { AlbedoColor = Definition.GroundColor, Roughness = 1f } },
-            Position = new Vector3(0, -0.1f, 0),
+            Position = new Vector3(0, GroundY, 0),
         });
         AddChild(ground);
     }
@@ -368,7 +381,7 @@ public partial class TrackBuilder : Node3D
             basis = Definition.Scenery == SceneryKind.Buildings
                 ? basis.Scaled(new Vector3(scale, height, scale))
                 : basis.Scaled(Vector3.One * scale);
-            pos.Y = -0.1f + height / 2f * (Definition.Scenery == SceneryKind.Rocks ? 0.5f : 1f);
+            pos.Y = GroundY + height / 2f * (Definition.Scenery == SceneryKind.Rocks ? 0.5f : 1f);
             transforms.Add(new Transform3D(basis, pos));
         }
 

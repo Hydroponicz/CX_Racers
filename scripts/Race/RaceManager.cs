@@ -131,6 +131,7 @@ public partial class RaceManager : Node3D
         var flat = new Vector3(fwd.X, 0, fwd.Z).Normalized();
         kart.Respawn(new Transform3D(Basis.LookingAt(flat, Vector3.Up), frame.Origin));
         kart.Lap = 0;
+        kart.Place = slot + 1;
         kart.LastOffset = Mathf.PosMod(offset, Track.Length);
         kart.Progress = kart.LastOffset; // lap 0 until the kart first crosses the line
     }
