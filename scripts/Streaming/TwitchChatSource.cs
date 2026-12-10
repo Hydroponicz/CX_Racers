@@ -30,7 +30,7 @@ public sealed class TwitchChatSource : ChatSourceBase
             throw new ChatConfigException("Enter a Twitch channel name in Settings.");
 
         using var ws = new ClientWebSocket();
-        await ws.ConnectAsync(new Uri(Endpoint), ct).ConfigureAwait(false);
+        await ConnectWithTimeoutAsync(ws, new Uri(Endpoint), ct).ConfigureAwait(false);
 
         await SendTextAsync(ws, "CAP REQ :twitch.tv/tags twitch.tv/commands", ct).ConfigureAwait(false);
         await SendTextAsync(ws, "PASS SCHMOOPIIE", ct).ConfigureAwait(false);
@@ -39,7 +39,8 @@ public sealed class TwitchChatSource : ChatSourceBase
 
         while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
         {
-            string frame = await ReceiveTextAsync(ws, ct).ConfigureAwait(false);
+            // Twitch sends PING about every 5 minutes.
+            string frame = await ReceiveWithTimeoutAsync(ws, TimeSpan.FromMinutes(7), ct).ConfigureAwait(false);
             if (frame == null) return; // server closed; base class reconnects
 
             foreach (var line in frame.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))

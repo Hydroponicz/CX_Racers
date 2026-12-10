@@ -60,6 +60,7 @@ public abstract class ChatSourceBase : IChatSource
     private async Task RunLoopAsync(CancellationToken ct)
     {
         var delay = TimeSpan.FromSeconds(2);
+        string lastError = "Connection closed";
         while (!ct.IsCancellationRequested)
         {
             try
@@ -79,11 +80,14 @@ public abstract class ChatSourceBase : IChatSource
             }
             catch (Exception e)
             {
+                lastError = e.Message;
                 SetState(ConnectionState.Error, e.Message);
             }
 
             if (ct.IsCancellationRequested) break;
-            SetState(ConnectionState.Connecting, $"Reconnecting in {delay.TotalSeconds:0}s...");
+            // Keep the last error visible while waiting, so a failing connection doesn't look like it's just slow.
+            SetState(ConnectionState.Error, $"{lastError} (retrying in {delay.TotalSeconds:0}s)");
+            lastError = "Connection closed";
             try { await Task.Delay(delay, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
             delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 60));
@@ -103,6 +107,35 @@ public abstract class ChatSourceBase : IChatSource
             if (result.MessageType == WebSocketMessageType.Close) return null;
             sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
             if (result.EndOfMessage) return sb.ToString();
+        }
+    }
+
+    protected static async Task ConnectWithTimeoutAsync(ClientWebSocket ws, Uri uri, CancellationToken ct, int seconds = 15)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            await ws.ConnectAsync(uri, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Timed out connecting to {uri.Host} (firewall or network problem?)");
+        }
+    }
+
+    /// <summary>Like ReceiveTextAsync, but throws if nothing arrives in time (a silently dead connection).</summary>
+    protected static async Task<string> ReceiveWithTimeoutAsync(ClientWebSocket ws, TimeSpan timeout, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        try
+        {
+            return await ReceiveTextAsync(ws, cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("The chat server stopped responding");
         }
     }
 

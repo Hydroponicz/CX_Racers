@@ -36,13 +36,21 @@ To try it all without going live, use **Settings → Test without a stream**: ty
 
 - Needs: your channel name. If the automatic lookup fails, also the chatroom ID.
 - How: Kick's official public API only delivers chat as **webhooks**, which need a public
-  HTTPS server, and a game on your PC isn't one. So the game connects to the same Pusher
-  WebSocket the kick.com website uses. That feed is unofficial and Kick could change it.
-  The Pusher key and cluster are editable under *advanced* in Settings for that reason.
-- Chatroom ID: the game looks it up at `https://kick.com/api/v2/channels/<channel>`. Kick
-  sometimes blocks non-browser requests there. If the status says so, open that URL in
-  your browser, find `"chatroom":{"id": ...}` and paste the number into Settings.
-- If you'd rather use only official APIs: run a small relay server that subscribes to the
+  HTTPS server, and a game on your PC isn't one. So the game connects to the Pusher
+  WebSocket that kick.com's website has used for chat. That feed is unofficial, and Kick changes it.
+- **Known issue (December 2026):** the built-in key `32cbd69e4b950bf97679` / cluster `us2` is
+  rejected (`4001: App key ... not in this cluster`). Kick's website no longer hard-codes the
+  key. It fetches the chat server details from its own API when the page loads, and may be
+  moving off Pusher to a different service ("centrifugo").
+  To find the current values in your browser:
+  1. Open your channel on kick.com, press F12, go to **Network**, filter by **WS**, reload.
+  2. If there is a connection to `wss://ws-<cluster>.pusher.com/app/<key>?...`, copy `<cluster>`
+     and `<key>` into **Pusher cluster** and **Pusher key** in Settings, then Save & reconnect.
+  3. If there is no `pusher.com` connection (for example only `centrifugo` or `websockets.kick.com`),
+     Kick has switched providers and the game needs new connection code. Report what you see.
+- Chatroom ID: the game looks it up at `https://kick.com/api/v2/channels/<channel>`. If that's
+  blocked, open that URL in your browser, find `"chatroom":{"id": ...}` and paste the number into Settings.
+- Official, stable alternative: run a small relay server that subscribes to the
   `chat.message.sent` webhook (Kick Dev → Events) and forwards messages to the game over a
   WebSocket. Implement it as another `IChatSource`.
 - File: `scripts/Streaming/KickChatSource.cs`

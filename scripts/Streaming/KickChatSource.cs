@@ -48,27 +48,38 @@ public sealed class KickChatSource : ChatSourceBase
 
         using var ws = new ClientWebSocket();
         var uri = new Uri($"wss://ws-{_pusherCluster}.pusher.com/app/{_pusherKey}?protocol=7&client=js&version=8.4.0&flash=false");
-        await ws.ConnectAsync(uri, ct).ConfigureAwait(false);
+        SetState(ConnectionState.Connecting, $"Connecting to Kick chat server (ws-{_pusherCluster}.pusher.com)...");
+        await ConnectWithTimeoutAsync(ws, uri, ct).ConfigureAwait(false);
 
+        bool subscribed = false;
         while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
         {
-            string frame = await ReceiveTextAsync(ws, ct).ConfigureAwait(false);
+            // Pusher pings at least every 2 minutes; before subscribing, answers come within seconds.
+            string frame = await ReceiveWithTimeoutAsync(ws, TimeSpan.FromSeconds(subscribed ? 180 : 15), ct).ConfigureAwait(false);
             if (frame == null) return;
             if (!KickParser.TryParseFrame(frame, out var evt, out _, out var data)) continue;
 
             switch (evt)
             {
                 case "pusher:connection_established":
+                    SetState(ConnectionState.Connecting, $"Joining chatroom {_chatroomId}...");
                     await SendTextAsync(ws, KickParser.SubscribeFrame(_chatroomId), ct).ConfigureAwait(false);
                     break;
                 case "pusher_internal:subscription_succeeded":
+                    subscribed = true;
                     SetState(ConnectionState.Connected, $"Reading {(_slug.Length > 0 ? _slug : "chatroom " + _chatroomId)}");
                     break;
                 case "pusher:ping":
                     await SendTextAsync(ws, "{\"event\":\"pusher:pong\",\"data\":{}}", ct).ConfigureAwait(false);
                     break;
                 case "pusher:error":
-                    throw new InvalidOperationException("Kick/Pusher error: " + data);
+                    var (code, message) = KickParser.ParsePusherError(data);
+                    // 4000-4099: the connection is refused for good (e.g. 4001 = key not in this cluster).
+                    if (code is >= 4000 and < 4100)
+                        throw new ChatConfigException(
+                            $"Kick's chat server rejected the Pusher key/cluster ({code}: {message}). " +
+                            "Kick has probably changed them; see docs/STREAMING.md for how to find the current values.");
+                    throw new InvalidOperationException($"Kick chat server error {code}: {message}");
                 case KickParser.ChatMessageEvent:
                     Emit(KickParser.ParseChatMessage(data));
                     break;

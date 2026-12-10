@@ -144,3 +144,14 @@ public class YouTubeParsingTests
         Assert.True(YouTubeParser.ParseChatPage("{\"items\":[],\"offlineAt\":\"2026-01-01T00:00:00Z\"}").ChatEnded);
     }
 }
+
+public class PusherErrorTests
+{
+    [Fact]
+    public void ParsesPusherError()
+    {
+        var (code, message) = KickParser.ParsePusherError("{\"code\":4001,\"message\":\"App key 32cbd69e4b950bf97679 not in this cluster. Did you forget to specify the cluster?\"}");
+        Assert.Equal(4001, code);
+        Assert.StartsWith("App key", message);
+    }
+}

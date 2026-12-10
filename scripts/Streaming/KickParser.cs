@@ -87,6 +87,23 @@ public static class KickParser
         return 0;
     }
 
+    /// <summary>Reads {"code":4001,"message":"..."} from a pusher:error payload.</summary>
+    public static (int Code, string Message) ParsePusherError(string data)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(data);
+            var root = doc.RootElement;
+            int code = root.TryGetProperty("code", out var c) && c.TryGetInt32(out int v) ? v : 0;
+            string message = root.TryGetProperty("message", out var m) ? m.GetString() ?? "" : "";
+            return (code, message);
+        }
+        catch (JsonException)
+        {
+            return (0, data);
+        }
+    }
+
     public static string SubscribeFrame(long chatroomId) =>
         JsonSerializer.Serialize(new
         {
