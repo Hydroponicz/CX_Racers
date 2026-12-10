@@ -90,7 +90,7 @@ public partial class StreamHub : Node
         if (s.TwitchEnabled) ConnectSource(new TwitchChatSource(s.TwitchChannel));
         else DisconnectSource(ChatPlatform.Twitch);
 
-        if (s.KickEnabled) ConnectSource(new KickChatSource(s.KickChannel, s.KickChatroomId, s.KickPusherKey, s.KickPusherCluster));
+        if (s.KickEnabled) ConnectSource(new KickChatSource(s.KickChannel, s.KickRelayUrl));
         else DisconnectSource(ChatPlatform.Kick);
 
         if (s.YouTubeEnabled) ConnectSource(new YouTubeChatSource(s.YouTubeApiKey, s.YouTubeVideo, s.YouTubeChannelId, s.YouTubeMinPollSeconds));

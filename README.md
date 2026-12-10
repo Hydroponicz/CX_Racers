@@ -35,6 +35,7 @@ art/                          Drop-in art (replaces placeholders automatically)
 docs/STREAMING.md             How each platform connects, chat commands, quotas
 docs/ART_PIPELINE.md          What your kart and track scenes need to contain
 tests/CXRacers.Tests/         Unit tests for chat parsing and voting (no Godot needed)
+server/kick-relay/            Node.js server that turns Kick chat webhooks into a WebSocket feed
 ```
 
 Most of the game is built in code rather than in `.tscn` files, so it works with no art at all.

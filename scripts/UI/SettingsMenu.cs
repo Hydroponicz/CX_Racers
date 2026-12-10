@@ -74,10 +74,7 @@ public partial class SettingsMenu : Control
         var kick = Grid(right);
         Check(kick, "Enabled", () => _s.KickEnabled, v => _s.KickEnabled = v);
         Text(kick, "Channel", () => _s.KickChannel, v => _s.KickChannel = v, "yourchannel");
-        Text(kick, "Chatroom ID (optional)", () => _s.KickChatroomId > 0 ? _s.KickChatroomId.ToString() : "",
-            v => _s.KickChatroomId = long.TryParse(v.Trim(), out long id) ? id : 0, "auto");
-        Text(kick, "Pusher key (advanced)", () => _s.KickPusherKey, v => _s.KickPusherKey = v);
-        Text(kick, "Pusher cluster (advanced)", () => _s.KickPusherCluster, v => _s.KickPusherCluster = v);
+        Text(kick, "Relay URL", () => _s.KickRelayUrl, v => _s.KickRelayUrl = v.Trim(), "https://kick.example.com");
         _kickStatus = Status(right);
 
         Section(right, "YouTube");

@@ -34,26 +34,27 @@ To try it all without going live, use **Settings → Test without a stream**: ty
 
 ## Kick
 
-- Needs: your channel name. If the automatic lookup fails, also the chatroom ID.
-- How: Kick's official public API only delivers chat as **webhooks**, which need a public
-  HTTPS server, and a game on your PC isn't one. So the game connects to the Pusher
-  WebSocket that kick.com's website has used for chat. That feed is unofficial, and Kick changes it.
-- **Known issue (December 2026):** the built-in key `32cbd69e4b950bf97679` / cluster `us2` is
-  rejected (`4001: App key ... not in this cluster`). Kick's website no longer hard-codes the
-  key. It fetches the chat server details from its own API when the page loads, and may be
-  moving off Pusher to a different service ("centrifugo").
-  To find the current values in your browser:
-  1. Open your channel on kick.com, press F12, go to **Network**, filter by **WS**, reload.
-  2. If there is a connection to `wss://ws-<cluster>.pusher.com/app/<key>?...`, copy `<cluster>`
-     and `<key>` into **Pusher cluster** and **Pusher key** in Settings, then Save & reconnect.
-  3. If there is no `pusher.com` connection (for example only `centrifugo` or `websockets.kick.com`),
-     Kick has switched providers and the game needs new connection code. Report what you see.
-- Chatroom ID: the game looks it up at `https://kick.com/api/v2/channels/<channel>`. If that's
-  blocked, open that URL in your browser, find `"chatroom":{"id": ...}` and paste the number into Settings.
-- Official, stable alternative: run a small relay server that subscribes to the
-  `chat.message.sent` webhook (Kick Dev → Events) and forwards messages to the game over a
-  WebSocket. Implement it as another `IChatSource`.
-- File: `scripts/Streaming/KickChatSource.cs`
+- Needs: your channel name, plus the **relay URL** (once the public relay is running, it
+  becomes the default and streamers only enter their channel name).
+- How: Kick's official API only delivers chat as **webhooks** to a public HTTPS server. The
+  **Kick relay** (`server/kick-relay/`) is that server. One relay serves every streamer:
+  1. The game opens `wss://<relay>/ws?channel=<name>`.
+  2. The relay looks the channel up with Kick's API and subscribes its Kick app to that
+     channel's `chat.message.sent` events (Kick lets an app subscribe to any public channel).
+  3. Kick sends each chat message to the relay. The relay checks Kick's signature and
+     forwards the message to every game connected for that channel.
+  4. About 10 minutes after the last game for a channel disconnects, the relay unsubscribes.
+- Streamers don't log in to Kick or enter any key in the game. The Kick app's client
+  secret lives only on the relay server.
+- Limits: Kick allows an unverified app 1,000 chat subscriptions at once (10,000 once
+  verified). Only channels that are playing count, because idle ones are released.
+- Status messages: "Kick channel 'x' was not found" means the name is wrong. A connection
+  timeout means the relay is down or the URL is wrong (check `https://<relay>/` in a browser).
+- Files: `scripts/Streaming/KickChatSource.cs` (game side) and `server/kick-relay/` (server; see
+  its README for deployment).
+- History: the game used to read Kick's unofficial Pusher feed. Kick shut that down in
+  December 2026 (error 4001); its website now uses a token-protected service that third
+  parties shouldn't use.
 
 ## YouTube
 

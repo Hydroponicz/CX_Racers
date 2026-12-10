@@ -1,0 +1,91 @@
+// CX Racers Kick relay.
+//   POST /kick/webhook     <- Kick's official chat.message.sent webhooks (signature-checked)
+//   GET  /ws?channel=slug  <- games connect here (WebSocket) and receive that channel's chat
+//   GET  /                 <- health check
+import http from 'node:http';
+import { WebSocketServer } from 'ws';
+import { KickApi } from './kick.js';
+import { Relay } from './relay.js';
+
+const PORT = Number(process.env.PORT) || 8080;
+const { KICK_CLIENT_ID, KICK_CLIENT_SECRET } = process.env;
+if (!KICK_CLIENT_ID || !KICK_CLIENT_SECRET) {
+  console.error('Set KICK_CLIENT_ID and KICK_CLIENT_SECRET (from your Kick app in Kick > Settings > Developer).');
+  process.exit(1);
+}
+
+const kick = new KickApi({
+  clientId: KICK_CLIENT_ID,
+  clientSecret: KICK_CLIENT_SECRET,
+  apiBase: process.env.KICK_API_BASE || undefined, // overridable for local testing only
+  idBase: process.env.KICK_ID_BASE || undefined,
+});
+const relay = new Relay(kick, {
+  maxChannels: Number(process.env.MAX_CHANNELS) || undefined,
+  releaseAfterMs: Number(process.env.RELEASE_AFTER_MS) || undefined,
+});
+
+const MAX_BODY = 64 * 1024;
+const MAX_AGE_MS = 10 * 60_000; // reject replays of old webhooks
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://relay');
+  if (req.method === 'GET' && url.pathname === '/') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, service: 'cx-racers-kick-relay', ...relay.stats() }));
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/kick/webhook') {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY) { res.writeHead(413).end(); return; }
+      chunks.push(chunk);
+    }
+    const raw = Buffer.concat(chunks);
+    try {
+      if (!(await kick.verifyWebhook(req.headers, raw))) { res.writeHead(401).end(); return; }
+      const sentAt = Date.parse(req.headers['kick-event-message-timestamp']);
+      if (Number.isFinite(sentAt) && Math.abs(Date.now() - sentAt) > MAX_AGE_MS) { res.writeHead(200).end(); return; }
+      relay.handleEvent(req.headers['kick-event-type'], req.headers['kick-event-message-id'], JSON.parse(raw.toString('utf8')));
+      res.writeHead(200).end();
+    } catch (e) {
+      console.error('Webhook error:', e.message);
+      res.writeHead(500).end();
+    }
+    return;
+  }
+  res.writeHead(404).end();
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://relay');
+  if (url.pathname !== '/ws') { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, (ws) => onGame(ws, req, url));
+});
+
+async function onGame(ws, req, url) {
+  // Railway (and most hosts) put the real client address in X-Forwarded-For.
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  ws.on('error', () => {});
+  try {
+    const info = await relay.addSocket(ws, url.searchParams.get('channel'), ip);
+    ws.send(JSON.stringify({ type: 'status', state: 'connected', ...info }));
+  } catch (e) {
+    ws.send(JSON.stringify({ type: 'error', message: e.message }));
+    ws.close(4000, 'rejected');
+  }
+}
+
+// App-level heartbeat so games can detect a dead connection.
+setInterval(() => {
+  const ping = JSON.stringify({ type: 'ping' });
+  for (const ws of wss.clients) if (ws.readyState === 1) ws.send(ping);
+}, 30_000).unref();
+
+server.listen(PORT, async () => {
+  console.log(`Kick relay listening on :${PORT}`);
+  try { await relay.adoptExistingSubscriptions(); } catch (e) { console.error('Could not list existing subscriptions:', e.message); }
+});

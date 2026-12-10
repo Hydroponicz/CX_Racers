@@ -52,45 +52,49 @@ public class TwitchParsingTests
 
 public class KickParsingTests
 {
-    private const string Frame =
-        "{\"event\":\"App\\\\Events\\\\ChatMessageEvent\",\"data\":\"{\\\"id\\\":\\\"abc\\\",\\\"chatroom_id\\\":42,\\\"content\\\":\\\"1 [emote:37226:KEKW]\\\",\\\"type\\\":\\\"message\\\"," +
-        "\\\"sender\\\":{\\\"id\\\":777,\\\"username\\\":\\\"KickFan\\\",\\\"slug\\\":\\\"kickfan\\\",\\\"identity\\\":{\\\"color\\\":\\\"#FF5733\\\",\\\"badges\\\":[{\\\"type\\\":\\\"moderator\\\",\\\"text\\\":\\\"Moderator\\\"}]}}}\",\"channel\":\"chatrooms.42.v2\"}";
-
     [Fact]
-    public void ParsesPusherChatFrame()
+    public void ParsesRelayChat()
     {
-        Assert.True(KickParser.TryParseFrame(Frame, out var evt, out var channel, out var data));
-        Assert.Equal(KickParser.ChatMessageEvent, evt);
-        Assert.Equal("chatrooms.42.v2", channel);
-
-        var msg = KickParser.ParseChatMessage(data);
-        Assert.Equal(ChatPlatform.Kick, msg.Platform);
-        Assert.Equal("777", msg.UserId);
-        Assert.Equal("KickFan", msg.DisplayName);
-        Assert.Equal("1 KEKW", msg.Text);
-        Assert.Equal("#FF5733", msg.ColorHex);
-        Assert.True(msg.IsModerator);
+        var msg = KickParser.ParseRelayMessage(
+            "{\"type\":\"chat\",\"message_id\":\"m1\",\"user_id\":\"777\",\"username\":\"KickFan\",\"color\":\"#FF5733\"," +
+            "\"badges\":[\"moderator\",\"subscriber\"],\"content\":\"1 [emote:37226:KEKW]\"}");
+        Assert.Equal("chat", msg.Type);
+        Assert.Equal(ChatPlatform.Kick, msg.Chat.Platform);
+        Assert.Equal("777", msg.Chat.UserId);
+        Assert.Equal("KickFan", msg.Chat.DisplayName);
+        Assert.Equal("1 KEKW", msg.Chat.Text);
+        Assert.Equal("#FF5733", msg.Chat.ColorHex);
+        Assert.True(msg.Chat.IsModerator);
+        Assert.True(msg.Chat.IsSubscriber);
+        Assert.False(msg.Chat.IsBroadcaster);
     }
 
     [Fact]
-    public void ParsesControlFrames()
+    public void ParsesRelayControlMessages()
     {
-        Assert.True(KickParser.TryParseFrame("{\"event\":\"pusher:connection_established\",\"data\":\"{\\\"socket_id\\\":\\\"1.2\\\"}\"}", out var evt, out _, out _));
-        Assert.Equal("pusher:connection_established", evt);
-        Assert.False(KickParser.TryParseFrame("not json", out _, out _, out _));
+        Assert.Equal("hydroponicz", KickParser.ParseRelayMessage("{\"type\":\"status\",\"state\":\"connected\",\"broadcaster_user_id\":341723,\"slug\":\"hydroponicz\"}").Text);
+        var err = KickParser.ParseRelayMessage("{\"type\":\"error\",\"message\":\"Kick channel 'x' was not found.\"}");
+        Assert.Equal("error", err.Type);
+        Assert.Contains("not found", err.Text);
+        Assert.Equal("ping", KickParser.ParseRelayMessage("{\"type\":\"ping\"}").Type);
+        Assert.Null(KickParser.ParseRelayMessage("not json"));
+    }
+
+    [Theory]
+    [InlineData("https://kick.example.com", "wss://kick.example.com/ws?channel=abc")]
+    [InlineData("kick.example.com/", "wss://kick.example.com/ws?channel=abc")]
+    [InlineData("http://localhost:8080", "ws://localhost:8080/ws?channel=abc")]
+    [InlineData("wss://example.com/relay", "wss://example.com/relay/ws?channel=abc")]
+    public void BuildsRelayUri(string input, string expected)
+    {
+        Assert.Equal(expected, KickParser.BuildRelayUri(input, "abc").AbsoluteUri);
     }
 
     [Fact]
-    public void BuildsSubscribeFrame()
+    public void RejectsBadRelayUrlsAndNormalizesSlugs()
     {
-        Assert.Equal("{\"event\":\"pusher:subscribe\",\"data\":{\"auth\":\"\",\"channel\":\"chatrooms.42.v2\"}}", KickParser.SubscribeFrame(42));
-    }
-
-    [Fact]
-    public void ReadsChatroomIdAndSlugs()
-    {
-        Assert.Equal(123456, KickParser.ParseChatroomId("{\"id\":1,\"slug\":\"x\",\"chatroom\":{\"id\":123456,\"chatable_type\":\"App\\\\Models\\\\Channel\"}}"));
-        Assert.Equal(0, KickParser.ParseChatroomId("<html>cloudflare</html>"));
+        Assert.Null(KickParser.BuildRelayUri("", "abc"));
+        Assert.Null(KickParser.BuildRelayUri("ftp://x.com", "abc"));
         Assert.Equal("somestreamer", KickParser.NormalizeSlug("https://kick.com/SomeStreamer/"));
     }
 }
@@ -142,16 +146,5 @@ public class YouTubeParsingTests
         Assert.Equal("quotaExceeded", YouTubeParser.ParseErrorReason(
             "{\"error\":{\"code\":403,\"message\":\"quota\",\"errors\":[{\"reason\":\"quotaExceeded\"}]}}"));
         Assert.True(YouTubeParser.ParseChatPage("{\"items\":[],\"offlineAt\":\"2026-01-01T00:00:00Z\"}").ChatEnded);
-    }
-}
-
-public class PusherErrorTests
-{
-    [Fact]
-    public void ParsesPusherError()
-    {
-        var (code, message) = KickParser.ParsePusherError("{\"code\":4001,\"message\":\"App key 32cbd69e4b950bf97679 not in this cluster. Did you forget to specify the cluster?\"}");
-        Assert.Equal(4001, code);
-        Assert.StartsWith("App key", message);
     }
 }

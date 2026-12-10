@@ -28,9 +28,9 @@ public sealed class GameSettings
     // Kick
     public bool KickEnabled;
     public string KickChannel = "";
-    public long KickChatroomId;
-    public string KickPusherKey = "32cbd69e4b950bf97679";
-    public string KickPusherCluster = "us2";
+    /// <summary>Address of the Kick relay (server/kick-relay). Everyone can share one relay.</summary>
+    public string KickRelayUrl = DefaultKickRelayUrl;
+    public const string DefaultKickRelayUrl = "";
 
     // YouTube
     public bool YouTubeEnabled;
@@ -62,9 +62,8 @@ public sealed class GameSettings
 
         s.KickEnabled = (bool)cfg.GetValue("kick", "enabled", s.KickEnabled);
         s.KickChannel = (string)cfg.GetValue("kick", "channel", s.KickChannel);
-        s.KickChatroomId = (long)cfg.GetValue("kick", "chatroom_id", s.KickChatroomId);
-        s.KickPusherKey = (string)cfg.GetValue("kick", "pusher_key", s.KickPusherKey);
-        s.KickPusherCluster = (string)cfg.GetValue("kick", "pusher_cluster", s.KickPusherCluster);
+        s.KickRelayUrl = (string)cfg.GetValue("kick", "relay_url", s.KickRelayUrl);
+        if (string.IsNullOrWhiteSpace(s.KickRelayUrl)) s.KickRelayUrl = DefaultKickRelayUrl;
 
         s.YouTubeEnabled = (bool)cfg.GetValue("youtube", "enabled", s.YouTubeEnabled);
         s.YouTubeApiKey = (string)cfg.GetValue("youtube", "api_key", s.YouTubeApiKey);
@@ -97,9 +96,7 @@ public sealed class GameSettings
 
         cfg.SetValue("kick", "enabled", KickEnabled);
         cfg.SetValue("kick", "channel", KickChannel);
-        cfg.SetValue("kick", "chatroom_id", KickChatroomId);
-        cfg.SetValue("kick", "pusher_key", KickPusherKey);
-        cfg.SetValue("kick", "pusher_cluster", KickPusherCluster);
+        cfg.SetValue("kick", "relay_url", KickRelayUrl);
 
         // Stored in plain text in the user data folder; see docs/STREAMING.md.
         cfg.SetValue("youtube", "enabled", YouTubeEnabled);
