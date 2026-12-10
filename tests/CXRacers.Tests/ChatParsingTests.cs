@@ -91,6 +91,33 @@ public class KickParsingTests
     }
 
     [Fact]
+    public void ParsesBotStatusAndBuildsFrames()
+    {
+        var on = KickParser.ParseRelayMessage("{\"type\":\"bot\",\"linked\":true,\"name\":\"hydroponicz\"}");
+        Assert.True(on.Linked);
+        Assert.Equal("hydroponicz", on.Text);
+        Assert.False(KickParser.ParseRelayMessage("{\"type\":\"bot\",\"linked\":false}").Linked);
+        using (var doc = System.Text.Json.JsonDocument.Parse(KickParser.SayFrame("Vote \"now\" 🏁")))
+        {
+            Assert.Equal("say", doc.RootElement.GetProperty("type").GetString());
+            Assert.Equal("Vote \"now\" 🏁", doc.RootElement.GetProperty("text").GetString());
+        }
+        Assert.Equal("{\"type\":\"auth\",\"key\":\"abc\"}", KickParser.AuthFrame("abc"));
+    }
+
+    [Fact]
+    public void BotLoginUrlSendsOnlyAHashOfTheKey()
+    {
+        string url = KickParser.BotLoginUrl("https://kick.example.com", "secret-key");
+        // sha256("secret-key")
+        Assert.StartsWith("https://kick.example.com/kick/login?key_hash=", url);
+        Assert.DoesNotContain("secret-key", url);
+        Assert.Equal(64, url.Split("key_hash=")[1].Length);
+        Assert.StartsWith("http://localhost:8080/kick/login?", KickParser.BotLoginUrl("http://localhost:8080", "k"));
+        Assert.Null(KickParser.BotLoginUrl("", "k"));
+    }
+
+    [Fact]
     public void RejectsBadRelayUrlsAndNormalizesSlugs()
     {
         Assert.Null(KickParser.BuildRelayUri("", "abc"));
@@ -146,5 +173,38 @@ public class YouTubeParsingTests
         Assert.Equal("quotaExceeded", YouTubeParser.ParseErrorReason(
             "{\"error\":{\"code\":403,\"message\":\"quota\",\"errors\":[{\"reason\":\"quotaExceeded\"}]}}"));
         Assert.True(YouTubeParser.ParseChatPage("{\"items\":[],\"offlineAt\":\"2026-01-01T00:00:00Z\"}").ChatEnded);
+    }
+}
+
+public class AnnouncementTests
+{
+    [Fact]
+    public void BuildsVoteAndResultTexts()
+    {
+        Assert.Equal("🏁 Vote for the next track! Type the number: 1) Pine Hills  2) Crater Loop (30s) • Type !join to drive in the next race",
+            Announcements.TrackVote(new[] { "Pine Hills", "Crater Loop" }, 30, true));
+        Assert.Equal("🏁 Crater Loop wins with 3 of 5 votes!", Announcements.TrackWinner("Crater Loop", 3, 5, false));
+        Assert.Equal("🏁 No votes, so it's a random pick: X!", Announcements.TrackWinner("X", 0, 0, false));
+        Assert.Equal("🏁 The streamer picked X!", Announcements.TrackWinner("X", 0, 4, true));
+        Assert.Equal("💥 Chat chose: Moon Gravity!", Announcements.ChaosResult("Moon Gravity"));
+    }
+
+    [Fact]
+    public void RaceResultsShowTopThreeAndStreamer()
+    {
+        var text = Announcements.RaceResults(new[]
+        {
+            (1, "viewerA", false, (double?)95.5), (2, "CPU 1", false, 97.0), (3, "CPU 2", false, 99.25),
+            (4, "CPU 3", false, 100.0), (5, "Streamer", true, (double?)null),
+        });
+        Assert.Equal("🏆 Race results: 1. viewerA (1:35.50)  2. CPU 1 (1:37.00)  3. CPU 2 (1:39.25)  ... 5. Streamer (DNF)", text);
+        Assert.True(text.Length < 500);
+    }
+
+    [Fact]
+    public void ChatVotesIgnoreTheBotsOwnAnnouncements()
+    {
+        Assert.Equal(0, ChatCommands.ParseVote(Announcements.TrackVote(new[] { "A", "B" }, 30, true), 2));
+        Assert.Equal(0, ChatCommands.ParseVote(Announcements.ChaosVote(new[] { "A", "B", "C" }, 15), 3));
     }
 }

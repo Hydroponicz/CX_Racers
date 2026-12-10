@@ -1,3 +1,4 @@
+using System;
 using Godot;
 
 namespace CXRacers.Core;
@@ -41,6 +42,11 @@ public sealed class GameSettings
         "https://cxracers-production.up.railway.app",
     };
 
+    /// <summary>Secret that proves to the relay this game owns the channel's bot link. Never show it.</summary>
+    public string KickBotKey = "";
+    /// <summary>Post track votes, chaos votes and results in Kick chat (once the bot is connected).</summary>
+    public bool KickBotAnnounce = true;
+
     public string[] KickRelayUrls =>
         string.IsNullOrWhiteSpace(KickRelayUrl) ? DefaultKickRelayUrls : new[] { KickRelayUrl.Trim() };
 
@@ -75,6 +81,8 @@ public sealed class GameSettings
         s.KickEnabled = (bool)cfg.GetValue("kick", "enabled", s.KickEnabled);
         s.KickChannel = (string)cfg.GetValue("kick", "channel", s.KickChannel);
         s.KickRelayUrl = (string)cfg.GetValue("kick", "relay_url", s.KickRelayUrl);
+        s.KickBotKey = (string)cfg.GetValue("kick", "bot_key", s.KickBotKey);
+        s.KickBotAnnounce = (bool)cfg.GetValue("kick", "bot_announce", s.KickBotAnnounce);
 
         s.YouTubeEnabled = (bool)cfg.GetValue("youtube", "enabled", s.YouTubeEnabled);
         s.YouTubeApiKey = (string)cfg.GetValue("youtube", "api_key", s.YouTubeApiKey);
@@ -83,6 +91,12 @@ public sealed class GameSettings
         s.YouTubeMinPollSeconds = (double)cfg.GetValue("youtube", "min_poll_seconds", s.YouTubeMinPollSeconds);
 
         s.Clamp();
+        if (s.KickBotKey.Length < 32)
+        {
+            // First run: create this install's secret for the Kick bot link, and keep it.
+            s.KickBotKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            s.Save();
+        }
         return s;
     }
 
@@ -108,6 +122,8 @@ public sealed class GameSettings
         cfg.SetValue("kick", "enabled", KickEnabled);
         cfg.SetValue("kick", "channel", KickChannel);
         cfg.SetValue("kick", "relay_url", KickRelayUrl);
+        cfg.SetValue("kick", "bot_key", KickBotKey);
+        cfg.SetValue("kick", "bot_announce", KickBotAnnounce);
 
         // Stored in plain text in the user data folder; see docs/STREAMING.md.
         cfg.SetValue("youtube", "enabled", YouTubeEnabled);

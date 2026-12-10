@@ -75,6 +75,13 @@ public partial class SettingsMenu : Control
         Check(kick, "Enabled", () => _s.KickEnabled, v => _s.KickEnabled = v);
         Text(kick, "Channel", () => _s.KickChannel, v => _s.KickChannel = v, "yourchannel");
         Text(kick, "Relay (advanced)", () => _s.KickRelayUrl, v => _s.KickRelayUrl = v.Trim(), "leave blank for the default");
+        Check(kick, "Bot posts votes & results", () => _s.KickBotAnnounce, v => _s.KickBotAnnounce = v);
+        kick.AddChild(UiKit.Label("Chat bot", 22));
+        var botButtons = new HBoxContainer();
+        botButtons.AddThemeConstantOverride("separation", 12);
+        botButtons.AddChild(UiKit.Button("Connect bot", ConnectKickBot, 200));
+        botButtons.AddChild(UiKit.Button("Disconnect", () => StreamHub.Instance.KickSource?.UnlinkBot(), 170));
+        kick.AddChild(botButtons);
         _kickStatus = Status(right);
 
         Section(right, "YouTube");
@@ -110,6 +117,20 @@ public partial class SettingsMenu : Control
         foreach (var apply in _apply) apply();
         _s.Save();
         StreamHub.Instance.ConnectFromSettings(_s);
+    }
+
+    /// <summary>Opens the Kick login in the browser; the relay tells the game when it's done.</summary>
+    private void ConnectKickBot()
+    {
+        SaveAndConnect(); // the channel must be connected to the relay to receive the result
+        string url = KickParser.BotLoginUrl(_s.KickRelayUrls[0], _s.KickBotKey);
+        if (url == null)
+        {
+            _kickStatus.Text = "Error: the Kick relay address isn't valid.";
+            return;
+        }
+        if (!_s.KickEnabled) _kickStatus.Text = "Tick Enabled and enter your channel too, so the game can use the bot.";
+        OS.ShellOpen(url);
     }
 
     private void OnSourceState(ChatPlatform platform, ConnectionState state, string text)

@@ -6,6 +6,8 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { KickApi } from './kick.js';
 import { Relay } from './relay.js';
+import { Bot } from './bot.js';
+import { LinkStore } from './store.js';
 
 const PORT = Number(process.env.PORT) || 8080;
 const { KICK_CLIENT_ID, KICK_CLIENT_SECRET } = process.env;
@@ -20,7 +22,13 @@ const kick = new KickApi({
   apiBase: process.env.KICK_API_BASE || undefined, // overridable for local testing only
   idBase: process.env.KICK_ID_BASE || undefined,
 });
+// Public address Kick redirects back to after a streamer connects the bot. Must match the
+// Redirect URL in the Kick app settings exactly, e.g. https://kick.example.com/kick/callback.
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+const store = new LinkStore({ secret: KICK_CLIENT_SECRET, dataDir: process.env.DATA_DIR || undefined });
+const bot = new Bot(kick, store);
 const relay = new Relay(kick, {
+  bot,
   maxChannels: Number(process.env.MAX_CHANNELS) || undefined,
   releaseAfterMs: Number(process.env.RELEASE_AFTER_MS) || undefined,
 });
@@ -33,6 +41,27 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, service: 'cx-racers-kick-relay', ...relay.stats() }));
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/kick/login') {
+    if (!PUBLIC_URL) return page(res, 503, 'Bot not available', 'This relay has no PUBLIC_URL configured.');
+    try {
+      res.writeHead(302, { Location: bot.startLogin(url.searchParams.get('key_hash'), `${PUBLIC_URL}/kick/callback`) }).end();
+    } catch (e) {
+      page(res, 400, 'Could not start login', e.message);
+    }
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/kick/callback') {
+    if (url.searchParams.get('error')) return page(res, 400, 'Not connected', 'The Kick login was cancelled. You can close this tab.');
+    try {
+      const name = await bot.finishLogin(url.searchParams.get('code'), url.searchParams.get('state'));
+      page(res, 200, 'Kick bot connected!',
+        `The CX Racers bot can now post votes and results in ${name || 'your'}'s chat. Close this tab and go back to the game.`);
+    } catch (e) {
+      console.error('Bot login failed:', e.message);
+      page(res, 400, 'Not connected', e.message);
+    }
     return;
   }
   if (req.method === 'POST' && url.pathname === '/kick/webhook') {
@@ -66,14 +95,29 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => onGame(ws, req, url));
 });
 
+function page(res, status, title, text) {
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title>
+<body style="font-family:system-ui,sans-serif;background:#14161f;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
+<div style="max-width:32rem;text-align:center"><h1 style="color:#53fc18">${esc(title)}</h1><p>${esc(text)}</p></div>`);
+}
+
 async function onGame(ws, req, url) {
   // Railway (and most hosts) put the real client address in X-Forwarded-For.
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
   ws.on('error', () => {});
+  let ready;
+  const joined = new Promise((r) => { ready = r; });
+  ws.on('message', async (data) => {
+    if (await joined) relay.handleGameMessage(ws, data).catch((e) => console.error('Game message failed:', e.message));
+  });
   try {
     const info = await relay.addSocket(ws, url.searchParams.get('channel'), ip);
+    ready(true);
     ws.send(JSON.stringify({ type: 'status', state: 'connected', ...info }));
   } catch (e) {
+    ready(false);
     ws.send(JSON.stringify({ type: 'error', message: e.message }));
     ws.close(4000, 'rejected');
   }

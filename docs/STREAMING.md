@@ -49,6 +49,11 @@ To try it all without going live, use **Settings → Test without a stream**: ty
   secret lives only on the relay server.
 - Limits: Kick allows an unverified app 1,000 chat subscriptions at once (10,000 once
   verified). Only channels that are playing count, because idle ones are released.
+- **Chat bot (optional):** press **Connect bot** in Settings → Kick and approve on Kick. The
+  game then posts track votes, chaos votes and race results in your Kick chat, under the app's
+  bot name. Untick **Bot posts votes & results** to pause it; **Disconnect** removes it. The
+  status line shows "bot posts as CX Racers (…)" when it's active. The bot key in
+  `settings.cfg` links this game to the bot, so don't share that file.
 - Status messages: "Kick channel 'x' was not found" means the name is wrong. A connection
   timeout means the relay is down or the URL is wrong (check `https://<relay>/` in a browser).
 - Files: `scripts/Streaming/KickChatSource.cs` (game side) and `server/kick-relay/` (server; see

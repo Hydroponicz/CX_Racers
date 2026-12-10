@@ -9,8 +9,11 @@ public static class KickParser
 {
     private static readonly Regex EmoteTag = new(@"\[emote:\d+:([^\]]+)\]", RegexOptions.Compiled);
 
-    /// <summary>One message from the relay: type is "status", "chat", "error" or "ping".</summary>
-    public sealed record RelayMessage(string Type, string Text, ChatMessage Chat);
+    /// <summary>
+    /// One message from the relay: type is "status", "chat", "error", "bot", "notice" or "ping".
+    /// For "bot", Linked says whether this game may post as the bot and Text is the linked account.
+    /// </summary>
+    public sealed record RelayMessage(string Type, string Text, ChatMessage Chat, bool Linked = false);
 
     public static RelayMessage ParseRelayMessage(string json)
     {
@@ -40,7 +43,11 @@ public static class KickParser
                 case "status":
                     return new RelayMessage(type, Str(root, "slug"), null);
                 case "error":
+                case "notice":
                     return new RelayMessage(type, Str(root, "message"), null);
+                case "bot":
+                    bool linked = root.TryGetProperty("linked", out var l) && l.ValueKind == JsonValueKind.True;
+                    return new RelayMessage(type, Str(root, "name"), null, linked);
                 default:
                     return new RelayMessage(type, "", null);
             }
@@ -53,6 +60,26 @@ public static class KickParser
 
     private static string Str(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.GetRawText()) : "";
+
+    public static string AuthFrame(string key) => JsonSerializer.Serialize(new { type = "auth", key });
+    public static string SayFrame(string text) => JsonSerializer.Serialize(new { type = "say", text });
+    public const string UnlinkFrame = "{\"type\":\"unlink\"}";
+
+    /// <summary>The page that starts the bot login: the relay gets only a hash of the game's key.</summary>
+    public static string BotLoginUrl(string relayUrl, string botKey)
+    {
+        var ws = BuildRelayUri(relayUrl, "x");
+        if (ws == null || string.IsNullOrEmpty(botKey)) return null;
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(botKey))).ToLowerInvariant();
+        var b = new UriBuilder(ws)
+        {
+            Scheme = ws.Scheme == "wss" ? "https" : "http",
+            Port = ws.IsDefaultPort ? -1 : ws.Port,
+            Path = ws.AbsolutePath[..^"/ws".Length] + "/kick/login",
+            Query = "key_hash=" + hash,
+        };
+        return b.Uri.AbsoluteUri;
+    }
 
     /// <summary>Turns "[emote:37226:KEKW]" into "KEKW".</summary>
     public static string StripEmotes(string content) => EmoteTag.Replace(content ?? "", "$1");

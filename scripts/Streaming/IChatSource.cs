@@ -16,6 +16,14 @@ public interface IChatSource : IDisposable
     void Stop();
 }
 
+/// <summary>A chat source that can post the game's announcements (votes, results) in chat.</summary>
+public interface IChatAnnouncer
+{
+    /// <summary>True while connected and allowed to post.</summary>
+    bool CanAnnounce { get; }
+    void Announce(string text);
+}
+
 /// <summary>A configuration problem that retrying will not fix (bad channel, missing key, chat ended...).</summary>
 public sealed class ChatConfigException : Exception
 {

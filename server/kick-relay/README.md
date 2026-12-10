@@ -13,6 +13,7 @@ game ◀──websocket── GET /ws?channel=x ─┘
 - `GET /`: health check (`{"ok":true,"channels":N,"sockets":N}`).
 - `GET /ws?channel=<slug>` (WebSocket): sends `status`, `chat`, `error` and `ping` messages as JSON.
 - `POST /kick/webhook`: Kick's event webhook. Requests without a valid Kick signature get 401.
+- `GET /kick/login?key_hash=…` and `GET /kick/callback`: a streamer connects the chat bot (see "Chat bot" below).
 
 It only uses Kick's official public API, with an app access token (client credentials).
 
@@ -20,8 +21,9 @@ It only uses Kick's official public API, with an app access token (client creden
 
 On kick.com go to **Settings → Developer**, then create or edit your app:
 
-- Redirect URL: anything, for example `https://docs.kick.com`. It isn't used.
-- Scopes: tick **Subscribe to events**.
+- Redirect URL: `https://<your relay domain>/kick/callback` (used when a streamer connects the chat bot).
+- Scopes: tick the ones for reading user info (`user:read`), writing to the chat feed (`chat:write`) and subscribing to events.
+- **Create a BOT for this App**: the bot's announcements are posted under the app's name.
 - **Enable webhooks** and set the webhook URL to `https://<your relay domain>/kick/webhook`.
   Do this only after step 2 works: Kick drops subscriptions whose webhook keeps failing.
 - Copy the **Client ID** and **Client Secret**. The secret goes only into the server's
@@ -34,8 +36,12 @@ On kick.com go to **Settings → Developer**, then create or edit your app:
    - **Root Directory**: `server/kick-relay`
    - **Healthcheck Path**: `/` (optional)
    - Railway detects Node and runs `npm start`. It sets `PORT` itself.
-3. **Variables**: `KICK_CLIENT_ID` and `KICK_CLIENT_SECRET`.
-4. **Settings → Networking → Generate Domain** gives you a `*.up.railway.app` address.
+3. **Variables**: `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`, and for the chat bot
+   `PUBLIC_URL` (e.g. `https://kick.yourdomain.com`, no trailing slash) and `DATA_DIR=/data`.
+4. **Volume** (for the chat bot): right-click the service → **Attach Volume**, mount path `/data`.
+   The relay keeps the streamers' bot logins there, encrypted with the client secret. Without a
+   volume they're lost on every redeploy and streamers have to press "Connect bot" again.
+5. **Settings → Networking → Generate Domain** gives you a `*.up.railway.app` address.
    Open it in a browser and you should see `{"ok":true,...}`.
 
 Keep it to **one instance** (no horizontal scaling): each game socket and its channel
@@ -60,6 +66,26 @@ The game has the official relays built in (`DefaultKickRelayUrls` in `scripts/Co
 `https://kick.hydroponicz.wtf` first, then `https://cxracers-production.up.railway.app` if the
 first can't be reached. Streamers only tick Enabled and enter their channel name.
 **Relay (advanced)** in Settings overrides this, for anyone running their own relay; leave it blank otherwise.
+
+## Chat bot
+
+Streamers who want the bot to post track votes, chaos votes and race results in their Kick chat
+press **Connect bot** in the game's Settings:
+
+1. The game opens `https://<relay>/kick/login?key_hash=…` in the browser. The hash is of a random
+   secret the game created on first run (`bot_key` in `settings.cfg`). The secret itself
+   never leaves the game except over the relay's WebSocket.
+2. The relay sends them to Kick's login (OAuth with PKCE, scopes `user:read chat:write`).
+3. Kick redirects back to `/kick/callback`. The relay stores the user's tokens for their channel
+   together with the key hash, and tells their connected game "bot connected".
+4. The game proves it holds the key on every connection (`{"type":"auth","key":…}`), then sends
+   `{"type":"say","text":…}`. The relay posts it as the app's bot, at most one message per 1.2 s
+   per channel with a backlog of 5. The bot's own messages are not relayed back as chat.
+5. **Disconnect** in Settings (`{"type":"unlink"}`) forgets and revokes the tokens. If a token
+   can't be refreshed any more (the streamer revoked access on Kick), the relay forgets it too.
+
+Kick only lets a bot post in the channel of the account that approved it, so a stolen key could
+at most post the game's announcements in that one channel.
 
 ## Limits and safety
 

@@ -87,6 +87,7 @@ public partial class MapVoteScreen : Control
         Game.Instance.ViewerJoined += OnViewerJoined;
         RefreshRoster();
         Refresh();
+        StreamHub.Instance.Announce(Announcements.TrackVote(_options.Select(t => t.Name).ToList(), settings.MapVoteSeconds, settings.ViewerJoinEnabled));
     }
 
     public override void _ExitTree()
@@ -120,7 +121,7 @@ public partial class MapVoteScreen : Control
             {
                 _vote.ForceWinner(index); // streamer pick overrides chat
                 AddFeed($"[color=#ffd43b]Streamer picked {UiKit.EscapeBbcode(track.Name)}[/color]");
-                OnVoteClosed();
+                OnVoteClosed(streamerPick: true);
             }
         };
         _cards.Add((card, votes, bar));
@@ -184,10 +185,11 @@ public partial class MapVoteScreen : Control
         OnVoteClosed();
     }
 
-    private void OnVoteClosed()
+    private void OnVoteClosed(bool streamerPick = false)
     {
         Refresh();
         int w = _vote.WinnerIndex;
+        StreamHub.Instance.Announce(Announcements.TrackWinner(_options[w].Name, _vote.GetTally(w), _vote.TotalVotes, streamerPick));
         _cards[w].Card.AddThemeStyleboxOverride("panel", CardStyle(_options[w], true));
         _timer.Text = $"{_options[w].Name} wins!" + (_vote.TotalVotes == 0 ? " (no votes, random pick)" : "");
         _timer.AddThemeColorOverride("font_color", UiKit.Accent);

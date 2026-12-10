@@ -264,6 +264,8 @@ public partial class RaceManager : Node3D
         foreach (var k in _karts) k.ControlsEnabled = false;
         Hud.ShowResults(_results);
         SetPhase(Phase.Results);
+        StreamHub.Instance.Announce(Announcements.RaceResults(
+            _results.Select(r => (r.Place, r.Name, r.IsPlayer, r.Time)).ToList()));
     }
 
     private void Continue()

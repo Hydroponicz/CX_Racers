@@ -10,6 +10,7 @@ export class Relay {
    * @param {object} [opts]
    */
   constructor(kick, {
+    bot = null,                     // optional Bot, for streamers who connected the chat bot
     releaseAfterMs = 10 * 60_000,   // keep a subscription this long after the last game disconnects
     maxChannels = 900,              // Kick allows 1,000 chat subscriptions for unverified apps
     maxSocketsPerChannel = 5,
@@ -17,6 +18,8 @@ export class Relay {
     log = console.log,
   } = {}) {
     this.kick = kick;
+    this.bot = bot;
+    if (bot) bot.onLinkChanged = (id) => this.sendBotStatus(id);
     this.opts = { releaseAfterMs, maxChannels, maxSocketsPerChannel, maxSocketsPerIp };
     this.log = log;
     /** @type {Map<number, {slug:string, sockets:Set<any>, subscriptionId:string|null, releaseTimer:any, pending:Promise<void>|null}>} */
@@ -82,6 +85,7 @@ export class Relay {
     await this.ensureSubscribed(id, entry);
 
     entry.sockets.add(socket);
+    socket.broadcasterId = id;
     this.socketsPerIp.set(ip, perIp + 1);
     socket.on('close', () => this.removeSocket(socket, id, ip));
     this.log(`+ ${entry.slug} (${id}): ${entry.sockets.size} game(s)`);
@@ -140,6 +144,7 @@ export class Relay {
         for (const key of this.seenMessages.keys()) { if (drop-- <= 0) break; this.seenMessages.delete(key); }
       }
     }
+    if (this.bot?.isOwnMessage(payload?.message_id)) return 0; // the game's own announcement
     const entry = this.channels.get(payload?.broadcaster?.user_id);
     if (!entry) return 0;
     const text = JSON.stringify(toGameMessage(payload));
@@ -148,4 +153,47 @@ export class Relay {
     }
     return entry.sockets.size;
   }
+
+  // ---- messages from games ----
+
+  /**
+   * {"type":"auth","key":"..."}  proves this game owns the channel's bot link (if any)
+   * {"type":"say","text":"..."}  posts an announcement as the bot (needs auth)
+   * {"type":"unlink"}            disconnects the bot from the channel (needs auth)
+   */
+  async handleGameMessage(socket, raw) {
+    let msg;
+    try { msg = JSON.parse(String(raw)); } catch { return; }
+    const id = socket.broadcasterId;
+    if (!this.bot || !id || typeof msg?.type !== 'string') return;
+    switch (msg.type) {
+      case 'auth':
+        socket.botKey = typeof msg.key === 'string' ? msg.key : '';
+        this.sendBotStatusTo(socket);
+        break;
+      case 'say':
+        if (this.bot.linkFor(id, socket.botKey) && !this.bot.say(id, msg.text)) {
+          send(socket, { type: 'notice', message: 'Bot message dropped (too many at once).' });
+        }
+        break;
+      case 'unlink':
+        if (this.bot.linkFor(id, socket.botKey)) await this.bot.unlink(id);
+        break;
+    }
+  }
+
+  sendBotStatusTo(socket) {
+    if (!this.bot || socket.botKey === undefined) return;
+    const link = this.bot.linkFor(socket.broadcasterId, socket.botKey);
+    send(socket, link ? { type: 'bot', linked: true, name: link.name } : { type: 'bot', linked: false });
+  }
+
+  sendBotStatus(broadcasterId) {
+    const entry = this.channels.get(broadcasterId);
+    if (entry) for (const socket of entry.sockets) this.sendBotStatusTo(socket);
+  }
+}
+
+function send(socket, obj) {
+  if (socket.readyState === 1) socket.send(JSON.stringify(obj));
 }

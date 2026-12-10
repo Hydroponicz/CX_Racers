@@ -87,15 +87,29 @@ public partial class StreamHub : Node
     /// <summary>(Re)connects every platform that is enabled in settings.</summary>
     public void ConnectFromSettings(GameSettings s)
     {
+        AnnouncementsEnabled = s.KickBotAnnounce;
         if (s.TwitchEnabled) ConnectSource(new TwitchChatSource(s.TwitchChannel));
         else DisconnectSource(ChatPlatform.Twitch);
 
-        if (s.KickEnabled) ConnectSource(new KickChatSource(s.KickChannel, s.KickRelayUrls));
+        if (s.KickEnabled) ConnectSource(new KickChatSource(s.KickChannel, s.KickBotKey, s.KickRelayUrls));
         else DisconnectSource(ChatPlatform.Kick);
 
         if (s.YouTubeEnabled) ConnectSource(new YouTubeChatSource(s.YouTubeApiKey, s.YouTubeVideo, s.YouTubeChannelId, s.YouTubeMinPollSeconds));
         else DisconnectSource(ChatPlatform.YouTube);
     }
+
+    /// <summary>Whether <see cref="Announce"/> posts anything (Settings: bot messages).</summary>
+    public bool AnnouncementsEnabled { get; set; } = true;
+
+    /// <summary>Posts a message in every chat whose bot is connected (currently Kick).</summary>
+    public void Announce(string text)
+    {
+        if (!AnnouncementsEnabled || string.IsNullOrWhiteSpace(text)) return;
+        foreach (var source in _sources.Values)
+            if (source is IChatAnnouncer { CanAnnounce: true } announcer) announcer.Announce(text);
+    }
+
+    public KickChatSource KickSource => _sources.TryGetValue(ChatPlatform.Kick, out var s) ? s as KickChatSource : null;
 
     /// <summary>
     /// Injects a fake message for testing without a stream. "name: text" sets the user name,

@@ -81,6 +81,7 @@ public partial class ChatChaos : Node
         var rng = Game.Instance.Rng;
         _options = Events.OrderBy(_ => rng.Next()).Take(3).ToList();
         _vote = new VoteSession(_options.Select(o => o.Name), _settings.ChaosVoteSeconds);
+        StreamHub.Instance.Announce(Announcements.ChaosVote(_vote.Options, _settings.ChaosVoteSeconds));
     }
 
     private void Resolve()
@@ -89,11 +90,13 @@ public partial class ChatChaos : Node
         if (_vote.TotalVotes == 0 || !_race.IsRacing)
         {
             _race.Hud.Flash("No votes — chaos averted... for now", new Color("adb5bd"));
+            if (_race.IsRacing) StreamHub.Instance.Announce(Announcements.ChaosResult(null));
             return;
         }
         var chosen = _options[_vote.WinnerIndex];
         chosen.Apply(_race);
         _race.Hud.Flash($"CHAT CHOSE: {chosen.Name}!", new Color("ff6b6b"), 4);
+        StreamHub.Instance.Announce(Announcements.ChaosResult(chosen.Name));
     }
 
     private void OnChat(ChatMessage msg)

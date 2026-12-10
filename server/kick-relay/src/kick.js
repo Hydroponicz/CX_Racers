@@ -66,6 +66,70 @@ export class KickApi {
     return json;
   }
 
+  async tokenRequest(params) {
+    const res = await this.fetch(`${this.idBase}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: this.clientId, client_secret: this.clientSecret, ...params }),
+    });
+    if (!res.ok) {
+      const err = new Error(`Kick token request failed: HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }
+
+  /** OAuth authorization-code exchange (PKCE). */
+  exchangeCode(code, codeVerifier, redirectUri) {
+    return this.tokenRequest({ grant_type: 'authorization_code', code, code_verifier: codeVerifier, redirect_uri: redirectUri });
+  }
+
+  refreshUserToken(refreshToken) {
+    return this.tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken });
+  }
+
+  async revokeToken(token) {
+    await this.fetch(`${this.idBase}/oauth/revoke?${new URLSearchParams({ token, token_hint_type: 'refresh_token' })}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    });
+  }
+
+  /** Calls the API with a streamer's user token instead of the app token. */
+  async userApi(userToken, method, path, body) {
+    const res = await this.fetch(`${this.apiBase}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${userToken}`,
+        Accept: 'application/json',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch { /* ignore */ }
+    if (!res.ok) {
+      const err = new Error(`Kick API ${method} ${path} failed: HTTP ${res.status} ${json?.message ?? ''}`.trim());
+      err.status = res.status;
+      throw err;
+    }
+    return json;
+  }
+
+  /** @returns {Promise<{user_id:number, name:string}|null>} */
+  async getCurrentUser(userToken) {
+    const json = await this.userApi(userToken, 'GET', '/public/v1/users');
+    return json?.data?.[0] ?? null;
+  }
+
+  /** Posts as the app's bot in the channel of the user who owns the token. Returns the message id. */
+  async postBotMessage(userToken, content) {
+    const json = await this.userApi(userToken, 'POST', '/public/v1/chat', { type: 'bot', content });
+    return json?.data?.message_id ?? null;
+  }
+
   /** @returns {Promise<{broadcaster_user_id:number, slug:string}|null>} */
   async getChannelBySlug(slug) {
     const json = await this.api('GET', `/public/v1/channels?slug=${encodeURIComponent(slug)}`);
