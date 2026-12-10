@@ -12,14 +12,31 @@ All visuals are code-built placeholders until the real art lands (see [`art/`](a
 2. Open `project.godot` in Godot. The first time, click **Build** (top right) or press Alt+B.
 3. Press F5.
 
-Controls: WASD/arrows or a gamepad · **Drift**: hold Shift/Space (or a shoulder button) while
-turning, then release for a mini-turbo (blue → orange → purple sparks) · **Respawn**: R ·
-**Look back**: C · **Pause**: Esc.
+Controls: WASD/arrows or a gamepad · **Hop / drift**: tap Shift/Space (right shoulder) to hop;
+hold it while turning to drift, then release for a mini-turbo (blue → orange → purple sparks) ·
+**Trick**: tap hop in the air after a ramp, land it for a boost · **Use item**: E / Ctrl / Enter
+(left shoulder) · **Respawn**: R · **Look back**: C · **Pause**: Esc.
+
+### Items
+
+Drive through the floating **?** boxes to spin for an item. Karts near the back get the comeback items.
+
+| Item | What it does |
+|---|---|
+| Nitro / Triple Nitro | Speed boost (one or three) |
+| Oil Drop | Drops a slick behind you that spins people out |
+| Hype Rocket | Follows the track to the kart one place ahead and blows up |
+| Mod Shield | Blocks the next hit, oil slick or lag spike for 10 s |
+| Ban Hammer | Flies over everyone and smashes the leader |
+| Lag Spike | Everyone ahead of you stutters and slows down for a moment |
+| Donation Train | Long boost; you can't be hit, and you knock karts aside |
+
+Items can be turned off in Settings → Race.
 
 ## Game loop
 
 Main menu → **track vote** (chat votes, streamer can override) → race (3-2-1-GO, laps, AI,
-boost pads, chat chaos votes, viewer karts) → results → back to the track vote.
+boost pads, ramps, item boxes, chat chaos votes, viewer karts) → results → back to the track vote.
 
 ## Project layout
 

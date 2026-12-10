@@ -22,19 +22,27 @@ public partial class Main : Node
         // --join=alice,bob: pretend these viewers typed !join (to test viewer karts without a stream).
         // --say=5:alice: boost   fake chat line after 5 seconds (repeatable).
         // --screenshot-delay=6   seconds before the screenshot (default 2).
+        // --screenshot-count=8 --screenshot-interval=1.5   several shots: name_0.png, name_1.png …
+        // --autopilot            the AI drives your kart (for testing).
+        // --give=HypeRocket      give your kart this item at GO (see ItemKind).
         string screen = "menu", screenshot = "";
-        double screenshotDelay = 2;
+        double screenshotDelay = 2, screenshotInterval = 1;
+        int screenshotCount = 1;
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             if (arg.StartsWith("--screen=")) screen = arg["--screen=".Length..];
             else if (arg.StartsWith("--screenshot=")) screenshot = arg["--screenshot=".Length..];
             else if (arg.StartsWith("--screenshot-delay=")) screenshotDelay = double.Parse(arg["--screenshot-delay=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+            else if (arg.StartsWith("--screenshot-count=")) screenshotCount = int.Parse(arg["--screenshot-count=".Length..]);
+            else if (arg.StartsWith("--screenshot-interval=")) screenshotInterval = double.Parse(arg["--screenshot-interval=".Length..], System.Globalization.CultureInfo.InvariantCulture);
             else if (arg.StartsWith("--say=") && arg.IndexOf(':') is int colon and > 6)
             {
                 double at = double.Parse(arg[6..colon], System.Globalization.CultureInfo.InvariantCulture);
                 string line = arg[(colon + 1)..];
                 GetTree().CreateTimer(at, processAlways: true).Timeout += () => StreamHub.Instance.InjectLocal(line);
             }
+            else if (arg == "--autopilot") RaceManager.DevAutopilot = true;
+            else if (arg.StartsWith("--give=") && Enum.TryParse<Race.Items.ItemKind>(arg[7..], true, out var item)) RaceManager.DevGiveItem = item;
             else if (arg.StartsWith("--join="))
                 foreach (var name in arg["--join=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))
                     StreamHub.Instance.InjectLocal($"{name.Trim()}: !join");
@@ -45,15 +53,19 @@ public partial class Main : Node
         else if (screen.StartsWith("race")) StartRace(TrackLibrary.Get(screen.Contains(':') ? screen[(screen.IndexOf(':') + 1)..] : ""));
         else ShowMainMenu();
 
-        if (screenshot.Length > 0) TakeScreenshotAndQuit(screenshot, screenshotDelay);
+        if (screenshot.Length > 0) TakeScreenshotsAndQuit(screenshot, screenshotDelay, screenshotCount, screenshotInterval);
     }
 
-    private async void TakeScreenshotAndQuit(string path, double delay)
+    private async void TakeScreenshotsAndQuit(string path, double delay, int count, double interval)
     {
-        await ToSignal(GetTree().CreateTimer(delay, processAlways: true), SceneTreeTimer.SignalName.Timeout);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        var err = GetViewport().GetTexture().GetImage().SavePng(path);
-        GD.Print($"Screenshot saved to {path}: {err}");
+        for (int i = 0; i < count; i++)
+        {
+            await ToSignal(GetTree().CreateTimer(i == 0 ? delay : interval, processAlways: true), SceneTreeTimer.SignalName.Timeout);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            string file = count == 1 ? path : path.Replace(".png", $"_{i}.png");
+            var err = GetViewport().GetTexture().GetImage().SavePng(file);
+            GD.Print($"Screenshot saved to {file}: {err}");
+        }
         GetTree().Quit();
     }
 

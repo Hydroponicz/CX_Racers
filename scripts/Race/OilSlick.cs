@@ -6,10 +6,13 @@ namespace CXRacers.Race;
 public partial class OilSlick : Area3D
 {
     private double _life = 40;
+    private Kart _dropper;
+    private double _grace;
 
-    public static OilSlick Create(Transform3D at)
+    /// <param name="dropper">A kart that dropped it is safe from its own slick for a moment.</param>
+    public static OilSlick Create(Transform3D at, double life = 40, Kart dropper = null)
     {
-        var slick = new OilSlick { Name = "OilSlick", Transform = at, CollisionLayer = 0, CollisionMask = Kart.KartLayer, Monitorable = false };
+        var slick = new OilSlick { Name = "OilSlick", Transform = at, CollisionLayer = 0, CollisionMask = Kart.KartLayer, Monitorable = false, _life = life, _dropper = dropper, _grace = 1.5 };
         slick.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 1.7f, Height = 1.5f }, Position = new Vector3(0, 0.75f, 0) });
         slick.AddChild(new MeshInstance3D
         {
@@ -28,11 +31,15 @@ public partial class OilSlick : Area3D
     public override void _PhysicsProcess(double delta)
     {
         _life -= delta;
+        _grace -= delta;
         if (_life <= 0) QueueFree();
     }
 
     private void OnBodyEntered(Node3D body)
     {
-        if (body is Kart kart) kart.Spin();
+        if (body is not Kart kart || (kart == _dropper && _grace > 0)) return;
+        if (!kart.IsSpinning && !kart.IsInvincible)
+            Audio.Sfx.PlayAt(this, "oil", GlobalPosition, kart.IsPlayer ? -2f : -12f);
+        kart.Spin();
     }
 }

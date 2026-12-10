@@ -29,6 +29,7 @@ public partial class Game : Node
         ProcessMode = ProcessModeEnum.Always;
         Settings = GameSettings.Load();
         InputSetup.RegisterActions();
+        Audio.Sfx.EnsureBus(Settings.SfxVolume);
     }
 
     public override void _Ready()

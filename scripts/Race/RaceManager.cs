@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CXRacers.Audio;
 using CXRacers.Core;
+using CXRacers.Race.Items;
 using CXRacers.Streaming;
 using CXRacers.Tracks;
 using CXRacers.UI;
@@ -29,6 +31,10 @@ public partial class RaceManager : Node3D
         "Clutch", "Piston Pete", "Redline", "Gearbox",
     ];
 
+    /// <summary>Dev options (see Main): the AI drives the player's kart / the player gets an item at GO.</summary>
+    public static bool DevAutopilot;
+    public static ItemKind DevGiveItem;
+
     public event Action<IReadOnlyList<RaceResult>> RaceCompleted;
     public event Action QuitRequested;
     public event Action RestartRequested;
@@ -53,6 +59,7 @@ public partial class RaceManager : Node3D
     private readonly Dictionary<Kart, float> _aiSkill = new();
     private readonly Dictionary<Kart, float> _speedMods = new();
     private double _gravityTimer, _playerModTimer, _aiModTimer;
+    private string _lastCountdown = "";
 
     public void Setup(TrackDefinition definition) => _definition = definition;
 
@@ -66,7 +73,23 @@ public partial class RaceManager : Node3D
         AddChild(Track);
         Track.Build(_definition);
         foreach (var pad in Track.BoostPads)
-            pad.BodyEntered += body => { if (body is Kart k) k.Boost(1.2f); };
+            pad.BodyEntered += body =>
+            {
+                if (body is not Kart k) return;
+                if (!k.IsBoosting) Sfx.PlayAt(k, "boost", k.GlobalPosition, k.IsPlayer ? -6f : -18f, 1.15f);
+                k.Boost(1.2f);
+            };
+        foreach (var lip in Track.RampLips)
+            lip.BodyEntered += body =>
+            {
+                // Faster in = bigger air. Even a slow kart gets a little hop so the ramp never feels dead.
+                if (body is Kart k && k.Speed > 4f) k.Launch(7.5f + k.Speed * 0.16f);
+            };
+        foreach (var box in Track.ItemBoxes)
+        {
+            box.Collected += OnItemBox;
+            if (!settings.ItemsEnabled) box.QueueFree();
+        }
 
         // Viewers who typed !join drive the AI karts; bots fill the rest.
         var viewers = settings.ViewerJoinEnabled ? Game.Instance.TakeRacers(settings.AiCount) : new List<ViewerRacer>();
@@ -81,7 +104,7 @@ public partial class RaceManager : Node3D
             var kart = Kart.Create(isPlayer ? settings.PlayerName : bots[i % bots.Count], color, isPlayer);
             if (isPlayer)
             {
-                kart.Controller = new PlayerController();
+                kart.Controller = DevAutopilot ? new AiController(Track, new Random(1)) : new PlayerController();
                 Player = kart;
             }
             else
@@ -91,6 +114,7 @@ public partial class RaceManager : Node3D
                 if (i < viewers.Count) kart.SetViewer(viewers[i]);
             }
             kart.RespawnRequested += RespawnKart;
+            kart.ItemUsed += UseItem;
             AddChild(kart);
             PlaceOnGrid(kart, i);
             _karts.Add(kart);
@@ -99,6 +123,8 @@ public partial class RaceManager : Node3D
 
         _camera = new ChaseCamera { Target = Player, Current = true };
         AddChild(_camera);
+        Player.Landed += (_, impact) => { if (impact > 8f) _camera.AddShake(Mathf.Clamp(impact / 40f, 0.1f, 0.5f)); };
+        Player.TrickLanded += _ => Hud.Flash("TRICK!", new Color("ffd43b"), 0.8);
 
         Hud = new RaceHud();
         AddChild(Hud);
@@ -150,6 +176,7 @@ public partial class RaceManager : Node3D
     public override void _Process(double delta)
     {
         Hud.SetRaceInfo(Player, _laps, _karts.Count, _raceTime);
+        Hud.SetItem(Player);
         Hud.SetStandings(_ordered);
     }
 
@@ -178,10 +205,14 @@ public partial class RaceManager : Node3D
     {
         const double length = 3.5;
         double left = length - _phaseTime;
-        Hud.SetCountdown(left > 3 ? "" : left > 2 ? "3" : left > 1 ? "2" : left > 0 ? "1" : "GO!");
+        string text = left > 3 ? "" : left > 2 ? "3" : left > 1 ? "2" : left > 0 ? "1" : "GO!";
+        if (text != _lastCountdown && text != "") Sfx.Play(this, text == "GO!" ? "go" : "count", -4f);
+        _lastCountdown = text;
+        Hud.SetCountdown(text);
         if (left > 0) return;
         foreach (var k in _karts) k.ControlsEnabled = true;
         SetPhase(Phase.Racing);
+        if (DevGiveItem != ItemKind.None) Player.TryGiveItemRoll(DevGiveItem);
         var drivers = _karts.Where(k => k.Viewer != null).Select(k => k.RacerName).ToList();
         if (drivers.Count > 0)
             StreamHub.Instance.Announce(Announcements.RaceStart(drivers, Game.Instance.Settings.ViewerBoostCooldown));
@@ -256,6 +287,7 @@ public partial class RaceManager : Node3D
         if (!k.IsPlayer) return;
 
         Hud.Flash($"FINISHED {UiKit.Ordinal(_finishCount)}!", new Color("ffd43b"), 5);
+        Sfx.Play(this, "finish", -3f);
         k.Controller = new AiController(Track, new Random()); // autopilot while the others finish
         SetPhase(Phase.PlayerFinished);
     }
@@ -307,6 +339,85 @@ public partial class RaceManager : Node3D
         kart.ViewerBoostReadyAt = _raceTime + cooldown;
         kart.Boost(1.5f);
         Hud.AddChatLine($"[color=#ff922b]🔥 {UiKit.EscapeBbcode(kart.Viewer.Name)} boosted![/color]");
+    }
+
+    // ---- items ----
+
+    private void OnItemBox(ItemBox box, Kart kart)
+    {
+        if (!IsRacing || kart.Finished) return;
+        kart.TryGiveItemRoll(ItemCatalog.Roll(kart.Place, _karts.Count, Game.Instance.Rng));
+    }
+
+    private void UseItem(Kart kart, ItemKind item)
+    {
+        if (!IsRacing) return;
+        float vol = kart.IsPlayer ? -2f : -10f;
+        switch (item)
+        {
+            case ItemKind.Nitro:
+            case ItemKind.TripleNitro:
+                kart.Boost(1.4f);
+                Sfx.PlayAt(kart, "boost", kart.GlobalPosition, vol);
+                break;
+
+            case ItemKind.OilDrop:
+            {
+                var behind = kart.GlobalTransform.Translated(kart.GlobalBasis.Z * 3.2f);
+                var floor = Track.GetFrame(Track.GetClosestOffset(behind.Origin));
+                var at = new Transform3D(floor.Basis, new Vector3(behind.Origin.X, behind.Origin.Y - 0.3f, behind.Origin.Z));
+                AddChild(OilSlick.Create(at, 30, kart));
+                Sfx.PlayAt(kart, "oil", kart.GlobalPosition, vol, 1.3f);
+                break;
+            }
+
+            case ItemKind.HypeRocket:
+            {
+                // Aim at the kart one place ahead; the leader fires straight down the track.
+                var target = _ordered.FirstOrDefault(k => k.Place == kart.Place - 1 && !k.Finished);
+                AddChild(Projectile.Fire(Projectile.Type.Rocket, kart, target, Track, _karts));
+                break;
+            }
+
+            case ItemKind.ModShield:
+                kart.GiveShield(10f);
+                Sfx.PlayAt(kart, "shield", kart.GlobalPosition, vol);
+                break;
+
+            case ItemKind.BanHammer:
+            {
+                var target = _ordered.FirstOrDefault(k => !k.Finished && k != kart);
+                if (target == null || target.Place > kart.Place) { kart.Boost(1.4f); break; } // nobody ahead: free nitro
+                AddChild(Projectile.Fire(Projectile.Type.Hammer, kart, target, Track, _karts));
+                Hud.Flash($"BAN HAMMER → {target.RacerName}!", new Color("da77f2"), 2);
+                break;
+            }
+
+            case ItemKind.LagSpike:
+            {
+                var victims = _karts.Where(k => k.Place < kart.Place && !k.Finished).ToList();
+                foreach (var v in victims) v.LagOut(2.6f);
+                Sfx.Play(this, "lag", -2f);
+                if (victims.Contains(Player)) Hud.Flash($"LAG SPIKE from {kart.RacerName}!", new Color("fab005"), 2);
+                else if (kart.IsPlayer) Hud.Flash("LAG SPIKE!", new Color("fab005"), 1.5);
+                break;
+            }
+
+            case ItemKind.DonationTrain:
+                kart.StartDonationTrain(4.5f);
+                Sfx.PlayAt(kart, "donation", kart.GlobalPosition, vol);
+                if (kart.IsPlayer) Hud.Flash("DONATION TRAIN!", new Color("40c057"), 1.5);
+                break;
+        }
+        if (kart.Viewer != null)
+            Hud.AddChatLine($"[color=#{ItemCatalog.Get(item).ColorHex}]{UiKit.EscapeBbcode(kart.RacerName)} used {ItemCatalog.Get(item).Name}[/color]");
+    }
+
+    /// <summary>Shake the camera when something blows up near the player.</summary>
+    public void OnExplosion(Vector3 at)
+    {
+        float d = Player.GlobalPosition.DistanceTo(at);
+        if (d < 40f) _camera.AddShake(Mathf.Clamp(1f - d / 40f, 0f, 1f) * 0.7f);
     }
 
     // ---- chaos hooks ----

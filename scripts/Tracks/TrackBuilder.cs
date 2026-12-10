@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using CXRacers.Race;
+using CXRacers.Race.Items;
 using Godot;
 
 namespace CXRacers.Tracks;
@@ -27,6 +29,11 @@ public partial class TrackBuilder : Node3D
 
     /// <summary>Boost pad trigger areas, so the race can hook them up.</summary>
     public List<Area3D> BoostPads { get; } = new();
+    public List<ItemBox> ItemBoxes { get; } = new();
+    /// <summary>Launch triggers at the lip of each ramp.</summary>
+    public List<Area3D> RampLips { get; } = new();
+    /// <summary>Lap offsets (metres) of the ramps, for the AI.</summary>
+    public List<float> RampOffsets { get; } = new();
 
     public void Build(TrackDefinition def)
     {
@@ -45,6 +52,8 @@ public partial class TrackBuilder : Node3D
         }
         BuildGround();
         BuildBoostPads();
+        BuildRamps();
+        BuildItemBoxes();
         if (FindChild("WorldEnvironment", true, false) == null) BuildEnvironment();
     }
 
@@ -325,6 +334,166 @@ public partial class TrackBuilder : Node3D
             });
             AddChild(pad);
             BoostPads.Add(pad);
+        }
+    }
+
+    // ------------------------------------------------------------------ ramps & item boxes
+
+    /// <summary>How much the track turns (radians) over ±<paramref name="span"/> metres around an offset.</summary>
+    public float TurnAround(float offset, float span = 30f)
+    {
+        float total = 0;
+        var prev = -GetFrame(offset - span).Basis.Z;
+        for (float d = -span + 5f; d <= span; d += 5f)
+        {
+            var dir = -GetFrame(offset + d).Basis.Z;
+            total += Mathf.Abs(new Vector2(prev.X, prev.Z).AngleTo(new Vector2(dir.X, dir.Z)));
+            prev = dir;
+        }
+        return total;
+    }
+
+    private bool NearAny(float offset, IEnumerable<float> others, float distance)
+    {
+        foreach (float o in others)
+        {
+            float d = Mathf.Abs(Mathf.PosMod(offset - o + Length / 2, Length) - Length / 2);
+            if (d < distance) return true;
+        }
+        return false;
+    }
+
+    private List<float> Occupied()
+    {
+        var taken = new List<float> { 0f };
+        foreach (float f in Definition.BoostPads) taken.Add(f * Length);
+        taken.AddRange(RampOffsets);
+        return taken;
+    }
+
+    private void BuildRamps()
+    {
+        var offsets = new List<float>();
+        if (Definition.Ramps.Length > 0)
+        {
+            foreach (float f in Definition.Ramps) offsets.Add(f * Length);
+        }
+        else if (Definition.AutoRamps > 0 && Length > 300)
+        {
+            // Straightest stretches, away from the start line, pads and each other.
+            var candidates = new List<(float Offset, float Turn)>();
+            for (float o = 130f; o < Length - 60f; o += 10f) candidates.Add((o, TurnAround(o)));
+            candidates.Sort((a, b) => a.Turn.CompareTo(b.Turn));
+            var taken = Occupied();
+            foreach (var c in candidates)
+            {
+                if (offsets.Count >= Definition.AutoRamps) break;
+                if (c.Turn > 0.6f) break;
+                if (NearAny(c.Offset, taken, 40f) || NearAny(c.Offset, offsets, Length / 4f)) continue;
+                offsets.Add(c.Offset);
+            }
+        }
+
+        var top = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.6f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        int i = 0;
+        foreach (float offset in offsets)
+        {
+            RampOffsets.Add(offset);
+            BuildRamp(offset, i++, top);
+        }
+    }
+
+    private void BuildRamp(float offset, int index, Material material)
+    {
+        const float length = 7f, height = 1.3f;
+        float width = HalfWidth * 1.3f;
+        // Centre of the ramp sits half a ramp before `offset`; the lip is at `offset`.
+        var frame = GetFrame(offset + length / 2f);
+        var root = new StaticBody3D { Name = $"Ramp{index}", Transform = frame, CollisionLayer = TrackLayer, CollisionMask = 0 };
+        AddChild(root);
+
+        float hw = width / 2f, zBack = length / 2f, zLip = -length / 2f;
+        var pts = new[]
+        {
+            new Vector3(-hw, 0, zBack), new Vector3(hw, 0, zBack),
+            new Vector3(-hw, 0, zLip), new Vector3(hw, 0, zLip),
+            new Vector3(-hw, height, zLip), new Vector3(hw, height, zLip),
+        };
+        root.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D { Points = pts } });
+
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        var slopeNormal = new Vector3(0, length, height).Normalized();
+        // Top: orange with yellow chevron stripes.
+        const int bands = 6;
+        for (int b = 0; b < bands; b++)
+        {
+            float t0 = b / (float)bands, t1 = (b + 1) / (float)bands;
+            var a0 = new Vector3(-hw, height * t0, Mathf.Lerp(zBack, zLip, t0));
+            var a1 = new Vector3(-hw, height * t1, Mathf.Lerp(zBack, zLip, t1));
+            var c = b % 2 == 0 ? new Color("ff8c1a") : new Color("ffd43b");
+            ColorQuad(st, a0, a1, a1 + Vector3.Right * width, a0 + Vector3.Right * width, c, slopeNormal);
+        }
+        // Sides and lip face in hazard black.
+        var dark = new Color("23262d");
+        ColorQuad(st, pts[0], pts[2], pts[4], pts[4], dark, Vector3.Left);
+        ColorQuad(st, pts[1], pts[5], pts[3], pts[3], dark, Vector3.Right);
+        ColorQuad(st, pts[2], pts[3], pts[5], pts[4], dark, Vector3.Forward);
+        st.SetMaterial(material);
+        root.AddChild(new MeshInstance3D { Mesh = st.Commit() });
+        foreach (float x in new[] { -hw * 0.5f, hw * 0.5f })
+        {
+            root.AddChild(new Label3D
+            {
+                Text = "▲", FontSize = 160, PixelSize = 0.01f, Modulate = new Color("fff3bf"),
+                Position = new Vector3(x, height * 0.5f + 0.05f, 0),
+                Rotation = new Vector3(-Mathf.Pi / 2 + Mathf.Atan2(height, length), 0, 0),
+            });
+        }
+
+        // The lip trigger: launches anything that reaches the top edge.
+        var lip = new Area3D
+        {
+            Name = $"RampLip{index}",
+            Transform = GetFrame(offset + 0.6f),
+            CollisionLayer = 0,
+            CollisionMask = 2,
+            Monitorable = false,
+        };
+        lip.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(width, 3f, 1.6f) }, Position = new Vector3(0, height + 0.6f, 0) });
+        AddChild(lip);
+        RampLips.Add(lip);
+    }
+
+    private void BuildItemBoxes()
+    {
+        var rows = new List<float>();
+        if (Definition.ItemBoxRows.Length > 0)
+        {
+            foreach (float f in Definition.ItemBoxRows) rows.Add(f * Length);
+        }
+        else
+        {
+            var taken = Occupied();
+            foreach (float frac in new[] { 0.18f, 0.5f, 0.8f })
+            {
+                // Nudge forward until clear of pads and ramps.
+                float o = frac * Length;
+                for (int tries = 0; tries < 12 && NearAny(o, taken, 25f); tries++) o += 12f;
+                rows.Add(o);
+            }
+        }
+
+        int count = HalfWidth > 8 ? 5 : 4;
+        foreach (float offset in rows)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                float lateral = Mathf.Lerp(-HalfWidth * 0.75f, HalfWidth * 0.75f, i / (float)(count - 1));
+                var box = ItemBox.Create(GetFrame(offset, lateral, 0.1f), i * 0.7f + offset);
+                AddChild(box);
+                ItemBoxes.Add(box);
+            }
         }
     }
 

@@ -42,6 +42,8 @@ public partial class SettingsMenu : Control
         Text(race, "Your name", () => _s.PlayerName, v => _s.PlayerName = v);
         Number(race, "Laps", 1, 20, () => _s.Laps, v => _s.Laps = v);
         Number(race, "AI / viewer karts", 0, 11, () => _s.AiCount, v => _s.AiCount = v);
+        Check(race, "Items & item boxes", () => _s.ItemsEnabled, v => _s.ItemsEnabled = v);
+        Number(race, "Sound volume (%)", 0, 100, () => _s.SfxVolume, v => _s.SfxVolume = v);
 
         Section(left, "Chat features");
         var chat = Grid(left);
@@ -116,6 +118,7 @@ public partial class SettingsMenu : Control
     {
         foreach (var apply in _apply) apply();
         _s.Save();
+        Audio.Sfx.SetVolume(_s.SfxVolume);
         StreamHub.Instance.ConnectFromSettings(_s);
     }
 

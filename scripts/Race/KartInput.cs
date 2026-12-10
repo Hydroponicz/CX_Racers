@@ -7,6 +7,7 @@ public struct KartInput
     public float Steer;
     public bool Drift;
     public bool Respawn;
+    public bool UseItem;
 }
 
 public interface IKartController

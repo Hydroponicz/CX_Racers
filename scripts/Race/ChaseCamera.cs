@@ -23,6 +23,12 @@ public partial class ChaseCamera : Camera3D
 
     public void Snap() => _snapped = false;
 
+    private float _trauma;
+    private float _shakeTime;
+
+    /// <summary>Add camera shake (0..1). Shake falls off on its own.</summary>
+    public void AddShake(float amount) => _trauma = Mathf.Min(1f, _trauma + amount);
+
     public override void _Process(double delta)
     {
         if (Target == null || !IsInstanceValid(Target)) return;
@@ -46,6 +52,16 @@ public partial class ChaseCamera : Camera3D
         var desired = t.Origin - _heading * Distance + Vector3.Up * Height;
         GlobalPosition = lookBack ? desired : GlobalPosition.Lerp(desired, 1f - Mathf.Exp(-12f * dt));
         LookAt(t.Origin + Vector3.Up * 1.1f + _heading * 4f, Vector3.Up);
+        if (_trauma > 0)
+        {
+            // Smooth noise-ish shake: squared trauma so small bumps stay subtle.
+            _shakeTime += dt * 30f;
+            float s = _trauma * _trauma;
+            RotateObjectLocal(Vector3.Right, Mathf.Sin(_shakeTime * 1.3f) * 0.04f * s);
+            RotateObjectLocal(Vector3.Up, Mathf.Sin(_shakeTime * 1.7f + 1f) * 0.04f * s);
+            RotateObjectLocal(Vector3.Back, Mathf.Sin(_shakeTime * 2.1f + 2f) * 0.05f * s);
+            _trauma = Mathf.Max(0, _trauma - dt * 1.6f);
+        }
 
         float speedRatio = Mathf.Clamp(Mathf.Abs(Target.Speed) / Target.MaxSpeed, 0, 1.5f);
         float targetFov = 70 + speedRatio * 10 + (Target.IsBoosting ? 8 : 0);

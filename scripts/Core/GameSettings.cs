@@ -12,6 +12,10 @@ public sealed class GameSettings
     public string PlayerName = "Streamer";
     public int Laps = 3;
     public int AiCount = 7;
+    /// <summary>Sound effects volume, 0-100.</summary>
+    public int SfxVolume = 70;
+    /// <summary>Items, item boxes and ramps on the track.</summary>
+    public bool ItemsEnabled = true;
 
     // Chat features
     public int MapVoteSeconds = 30;
@@ -71,6 +75,8 @@ public sealed class GameSettings
         s.PlayerName = (string)cfg.GetValue("race", "player_name", s.PlayerName);
         s.Laps = (int)cfg.GetValue("race", "laps", s.Laps);
         s.AiCount = (int)cfg.GetValue("race", "ai_count", s.AiCount);
+        s.SfxVolume = (int)cfg.GetValue("race", "sfx_volume", s.SfxVolume);
+        s.ItemsEnabled = (bool)cfg.GetValue("race", "items_enabled", s.ItemsEnabled);
 
         s.MapVoteSeconds = (int)cfg.GetValue("chat", "map_vote_seconds", s.MapVoteSeconds);
         s.MapVoteOptions = (int)cfg.GetValue("chat", "map_vote_options", s.MapVoteOptions);
@@ -116,6 +122,8 @@ public sealed class GameSettings
         cfg.SetValue("race", "player_name", PlayerName);
         cfg.SetValue("race", "laps", Laps);
         cfg.SetValue("race", "ai_count", AiCount);
+        cfg.SetValue("race", "sfx_volume", SfxVolume);
+        cfg.SetValue("race", "items_enabled", ItemsEnabled);
 
         cfg.SetValue("chat", "map_vote_seconds", MapVoteSeconds);
         cfg.SetValue("chat", "map_vote_options", MapVoteOptions);
@@ -151,6 +159,7 @@ public sealed class GameSettings
     {
         Laps = Mathf.Clamp(Laps, 1, 20);
         AiCount = Mathf.Clamp(AiCount, 0, 11);
+        SfxVolume = Mathf.Clamp(SfxVolume, 0, 100);
         MapVoteSeconds = Mathf.Clamp(MapVoteSeconds, 5, 300);
         MapVoteOptions = Mathf.Clamp(MapVoteOptions, 2, 6);
         ChaosIntervalSeconds = Mathf.Clamp(ChaosIntervalSeconds, 15, 600);

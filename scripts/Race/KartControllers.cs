@@ -1,5 +1,6 @@
 using System;
 using CXRacers.Core;
+using CXRacers.Race.Items;
 using CXRacers.Tracks;
 using Godot;
 
@@ -14,6 +15,7 @@ public sealed class PlayerController : IKartController
         Steer = Input.GetAxis(InputSetup.SteerLeft, InputSetup.SteerRight),
         Drift = Input.IsActionPressed(InputSetup.Drift),
         Respawn = Input.IsActionJustPressed(InputSetup.Respawn),
+        UseItem = Input.IsActionPressed(InputSetup.UseItem),
     };
 }
 
@@ -27,6 +29,8 @@ public sealed class AiController : IKartController
     private readonly Random _rng;
     private float _lane, _laneTarget;
     private double _laneTimer;
+    private double _itemHold = -1;
+    private bool _usePulse;
 
     public AiController(TrackBuilder track, Random rng)
     {
@@ -58,7 +62,34 @@ public sealed class AiController : IKartController
         if (cornerAngle > 0.5f && speed > kart.TopSpeed * 0.78f) throttle = 0f;
         if (cornerAngle > 0.95f && speed > kart.TopSpeed * 0.55f) throttle = -0.6f;
 
-        return new KartInput { Throttle = throttle, Steer = Mathf.Clamp(steerAngle * 2.4f, -1f, 1f) };
+        return new KartInput
+        {
+            Throttle = throttle,
+            Steer = Mathf.Clamp(steerAngle * 2.4f, -1f, 1f),
+            UseItem = DecideItem(kart, delta, cornerAngle),
+            // Trick off ramps now and then, so the pack looks alive.
+            Drift = kart.IsAirborne && kart.AirTime > 0.15f && _rng.NextDouble() < 0.05,
+        };
+    }
+
+    /// <summary>
+    /// Holds an item for a moment like a person would, then uses it when it makes sense:
+    /// nitro on straights, shields straight away, everything else after a short think.
+    /// Returns a one-frame press so the kart sees a fresh button press.
+    /// </summary>
+    private bool DecideItem(Kart kart, double delta, float cornerAngle)
+    {
+        if (_usePulse) { _usePulse = false; return false; }
+        if (kart.HeldItem == ItemKind.None || kart.RouletteSpinning) { _itemHold = -1; return false; }
+        if (_itemHold < 0)
+            _itemHold = kart.HeldItem == ItemKind.ModShield ? 0.3 : 0.8 + _rng.NextDouble() * 3.5;
+        _itemHold -= delta;
+        if (_itemHold > 0) return false;
+        bool nitro = kart.HeldItem is ItemKind.Nitro or ItemKind.TripleNitro or ItemKind.DonationTrain;
+        if (nitro && cornerAngle > 0.45f) return false; // wait for a straight
+        _usePulse = true;
+        _itemHold = kart.HeldItem == ItemKind.TripleNitro ? 0.6 + _rng.NextDouble() : -1;
+        return true;
     }
 
     /// <summary>Signed horizontal angle from the kart's heading to a point; positive = to the right.</summary>

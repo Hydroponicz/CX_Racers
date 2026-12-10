@@ -1,5 +1,7 @@
 using System;
+using CXRacers.Audio;
 using CXRacers.Core;
+using CXRacers.Race.Items;
 using CXRacers.Streaming;
 using Godot;
 
@@ -9,6 +11,8 @@ namespace CXRacers.Race;
 /// Arcade kart physics on a CharacterBody3D: speed is a single scalar along the kart's
 /// heading, steering yaws the body, and the model is tilted to the ground for looks.
 /// Hold drift while turning to charge a mini-turbo (blue → orange → purple), release to boost.
+/// Tapping drift hops; ramps launch the kart, and pressing drift in the air does a trick
+/// that pays out a boost on landing.
 /// </summary>
 public partial class Kart : CharacterBody3D
 {
@@ -23,6 +27,7 @@ public partial class Kart : CharacterBody3D
     public float TurnRate = 2.3f;          // rad/s at full lock
     public float Gravity = 30f;
     public float BoostMultiplier = 1.4f;
+    public float HopSpeed = 4.5f;
 
     // ---- identity ----
     public string RacerName = "Racer";
@@ -48,14 +53,32 @@ public partial class Kart : CharacterBody3D
     public double ViewerBoostReadyAt;
     public bool UsedViewerBoost;
 
+    // ---- items ----
+    public ItemKind HeldItem { get; private set; }
+    public int ItemUses { get; private set; }
+    /// <summary>While the roulette spins, the item it is showing right now (for the HUD).</summary>
+    public ItemKind RouletteShowing { get; private set; }
+    public bool RouletteSpinning => _rouletteTimer > 0;
+
     public event Action<Kart> RespawnRequested;
+    /// <summary>Raised when the driver presses "use item" with an item ready. RaceManager carries it out.</summary>
+    public event Action<Kart, ItemKind> ItemUsed;
+    /// <summary>Raised on landing, with how hard (vertical speed, m/s). Used for camera shake.</summary>
+    public event Action<Kart, float> Landed;
+    /// <summary>Raised when the kart lands a trick.</summary>
+    public event Action<Kart> TrickLanded;
 
     public float Speed => _speed;
-    public float TopSpeed => MaxSpeed * SpeedMultiplier;
+    public float TopSpeed => MaxSpeed * SpeedMultiplier * (_lagTimer > 0 ? 0.55f : 1f);
     public bool IsBoosting => _boostTimer > 0;
     public bool IsDrifting => _drifting;
     public bool IsSpinning => _spinTimer > 0;
     public int DriftTier => !_drifting ? 0 : _driftCharge > 2.6f ? 3 : _driftCharge > 1.5f ? 2 : _driftCharge > 0.7f ? 1 : 0;
+    public bool IsShielded => _shieldTimer > 0;
+    public bool IsInvincible => _starTimer > 0;
+    public bool IsLagged => _lagTimer > 0;
+    public bool IsAirborne => !_wasGrounded;
+    public float AirTime => _airTime;
 
     private float _speed;
     private float _verticalSpeed;
@@ -71,6 +94,24 @@ public partial class Kart : CharacterBody3D
     private float _steerVisual;
     private KartModel _model;
     private Label3D _nameTag;
+
+    private bool _prevDrift, _prevUseItem;
+    private float _airTime;
+    private bool _launched;          // left the ground off a ramp or jump pad: tricks allowed
+    private bool _trickDone;
+    private float _trickTimer;
+    private float _trickAngle;
+    private float _trickAxisSign = 1;
+    private Vector3 _squash = Vector3.One;
+    private Vector3 _squashVelocity;
+    private Quaternion _modelRotation = Quaternion.Identity;
+
+    private float _rouletteTimer, _rouletteTick;
+    private ItemKind _rouletteResult;
+    private float _shieldTimer, _starTimer, _lagTimer;
+    private MeshInstance3D _bubble;
+    private StandardMaterial3D _bubbleMaterial;
+    private AudioStreamPlayer3D _engine, _squeal;
 
     public static Kart Create(string name, Color color, bool isPlayer)
     {
@@ -105,6 +146,31 @@ public partial class Kart : CharacterBody3D
             Visible = !isPlayer,
         };
         kart.AddChild(kart._nameTag);
+
+        kart._bubbleMaterial = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.3f, 0.65f, 1f, 0.22f),
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            EmissionEnabled = true,
+            Emission = new Color("4dabf7"),
+            EmissionEnergyMultiplier = 0.8f,
+            RimEnabled = true,
+            Rim = 1f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        };
+        kart._bubble = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 1.55f, Height = 2.6f, Material = kart._bubbleMaterial },
+            Position = new Vector3(0, 0.7f, 0),
+            Visible = false,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        kart.AddChild(kart._bubble);
+
+        // The player's engine is up front in the mix; the pack is a background buzz.
+        kart._engine = Sfx.Loop(kart, "engine", isPlayer ? -8f : -16f, isPlayer ? 80f : 45f);
+        kart._squeal = Sfx.Loop(kart, "drift", -60f, 50f);
         return kart;
     }
 
@@ -125,16 +191,37 @@ public partial class Kart : CharacterBody3D
         if (input.Respawn) RespawnRequested?.Invoke(this);
 
         _boostTimer = Mathf.Max(0, _boostTimer - dt);
+        _shieldTimer = Mathf.Max(0, _shieldTimer - dt);
+        _starTimer = Mathf.Max(0, _starTimer - dt);
+        _lagTimer = Mathf.Max(0, _lagTimer - dt);
+        UpdateRoulette(dt);
+
         bool grounded = IsOnFloor();
         var floorNormal = grounded ? GetFloorNormal() : Vector3.Up;
-        if (_pendingHop > 0 && grounded)
+        bool driftPressed = input.Drift && !_prevDrift;
+        _prevDrift = input.Drift;
+        bool usePressed = input.UseItem && !_prevUseItem;
+        _prevUseItem = input.UseItem;
+        if (usePressed) TryUseItem();
+
+        // Tap drift on the ground for a little hop (drifts start when you land still holding it);
+        // tap it in the air after a ramp for a trick.
+        if (driftPressed && grounded && !_drifting && !IsSpinning && _pendingHop <= 0) _pendingHop = HopSpeed;
+        else if (driftPressed && !grounded && _launched && !_trickDone && !IsSpinning) StartTrick();
+
+        if (_pendingHop > 0 && (grounded || _pendingLaunch))
         {
             // Leave the ground: an upward velocity also stops floor snapping pulling us back.
             _verticalSpeed = _pendingHop;
+            if (grounded && _pendingHop < 6f) Sfx.PlayAt(this, "jump", GlobalPosition, IsPlayer ? -10f : -20f, 1.2f);
             grounded = _wasGrounded = false;
             floorNormal = Vector3.Up;
+            _airTime = 0;
+            _launched = _pendingTrickable;
+            _trickDone = false;
         }
         _pendingHop = 0;
+        _pendingLaunch = _pendingTrickable = false;
 
         UpdateSpeed(input, grounded, dt);
         UpdateDrift(input, grounded, dt);
@@ -142,7 +229,7 @@ public partial class Kart : CharacterBody3D
         // Steering.
         float steer = input.Steer;
         if (_drifting) steer = _driftDir * Mathf.Lerp(0.35f, 1.25f, (input.Steer * _driftDir + 1f) / 2f);
-        float grip = Mathf.Clamp(Mathf.Abs(_speed) / 8f, 0f, 1f) * (grounded ? 1f : 0.35f);
+        float grip = Mathf.Clamp(Mathf.Abs(_speed) / 8f, 0f, 1f) * (grounded ? 1f : 0.6f);
         float direction = _speed < -0.1f ? -1f : 1f;
         if (IsSpinning)
         {
@@ -167,18 +254,88 @@ public partial class Kart : CharacterBody3D
         }
         else
         {
-            if (_wasGrounded) _verticalSpeed = Mathf.Max(Velocity.Y, 0);
-            _verticalSpeed -= Gravity * GravityScale * dt;
+            if (_wasGrounded) { _verticalSpeed = Mathf.Max(Velocity.Y, 0); _airTime = 0; }
+            _verticalSpeed -= Gravity * GravityScale * AirGravityFactor() * dt;
             velocity = forward * _speed + Vector3.Up * _verticalSpeed;
+            _airTime += dt;
         }
+        if (grounded && !_wasGrounded) OnLanded();
         _wasGrounded = grounded;
 
         _bump = _bump.Lerp(Vector3.Zero, 1f - Mathf.Exp(-6f * dt));
         Velocity = velocity + _bump;
+        float fallSpeed = -Velocity.Y;
         MoveAndSlide();
+        _lastFallSpeed = fallSpeed;
         HandleCollisions(forward);
 
         AnimateModel(floorNormal, input.Steer, dt);
+        UpdateAudio(grounded);
+    }
+
+    private float _lastFallSpeed;
+    private bool _pendingLaunch, _pendingTrickable;
+
+    /// <summary>Floaty at the top of a jump, snappy on the way down: jumps read better on stream.</summary>
+    private float AirGravityFactor()
+    {
+        if (!_launched) return 1.15f;
+        if (Mathf.Abs(_verticalSpeed) < 3.5f) return 0.55f; // hang time at the apex
+        return _verticalSpeed > 0 ? 0.9f : 1.25f;
+    }
+
+    private void OnLanded()
+    {
+        float impact = _lastFallSpeed;
+        // Squash on impact, then spring back (see AnimateModel).
+        float squash = Mathf.Clamp(impact / 30f, 0.05f, 0.35f);
+        _squash = new Vector3(1 + squash * 0.6f, 1 - squash, 1 + squash * 0.6f);
+        if (impact > 6f) Sfx.PlayAt(this, "land", GlobalPosition, IsPlayer ? -4f : -14f, Mathf.Clamp(1.3f - impact / 40f, 0.8f, 1.3f));
+
+        if (_trickDone)
+        {
+            if (_trickTimer > 0)
+            {
+                // Landed mid-trick: wobble instead of a boost.
+                _trickTimer = 0;
+                _speed *= 0.8f;
+            }
+            else
+            {
+                Boost(1.1f);
+                TrickLanded?.Invoke(this);
+                Sfx.PlayAt(this, "trick", GlobalPosition, IsPlayer ? -4f : -16f);
+            }
+        }
+        _launched = false;
+        _trickDone = false;
+        _trickAngle = 0;
+        Landed?.Invoke(this, impact);
+    }
+
+    private void StartTrick()
+    {
+        _trickDone = true;
+        _trickTimer = 0.42f;
+        _trickAxisSign = GD.Randf() < 0.5f ? -1 : 1;
+        Sfx.PlayAt(this, "jump", GlobalPosition, IsPlayer ? -8f : -18f, 1.6f);
+    }
+
+    private void UpdateAudio(bool grounded)
+    {
+        if (_engine != null)
+        {
+            float ratio = Mathf.Clamp(Mathf.Abs(_speed) / MaxSpeed, 0, 1.6f);
+            // Rev up in the air (wheels spin free) and while boosting.
+            float rev = ratio + (grounded ? 0 : 0.15f) + (IsBoosting ? 0.2f : 0);
+            _engine.PitchScale = Mathf.Lerp(_engine.PitchScale, 0.75f + rev * 1.35f, 0.15f);
+        }
+        if (_squeal != null)
+        {
+            float target = _drifting && grounded ? (IsPlayer ? -14f : -22f) : -60f;
+            _squeal.VolumeDb = Mathf.Lerp(_squeal.VolumeDb, target, 0.2f);
+            _squeal.PitchScale = 0.9f + DriftTier * 0.08f;
+        }
     }
 
     private void UpdateSpeed(KartInput input, bool grounded, float dt)
@@ -243,6 +400,12 @@ public partial class Kart : CharacterBody3D
             if (col.GetCollider() is Kart other)
             {
                 var push = new Vector3(normal.X, 0, normal.Z).Normalized() * 5f;
+                if (IsInvincible && !other.IsInvincible)
+                {
+                    other._bump -= push * 2.5f;
+                    other.Hit(this);
+                    continue;
+                }
                 _bump += push;
                 other._bump -= push;
                 continue;
@@ -265,13 +428,47 @@ public partial class Kart : CharacterBody3D
         var localUp = (GlobalBasis.Inverse() * floorNormal).Normalized();
         float driftYaw = _drifting ? -_driftDir * 0.4f : 0f;
         float lean = -_steerVisual * Mathf.Clamp(_speed / MaxSpeed, 0, 1) * 0.08f;
+        // Nose up on the way up, nose down on the way down.
+        float pitch = _wasGrounded ? 0f : Mathf.Clamp(_verticalSpeed * 0.025f, -0.3f, 0.25f);
 
         var target = new Basis(new Quaternion(Vector3.Up, localUp))
                      * new Basis(Vector3.Up, driftYaw + _spinAngle)
-                     * new Basis(Vector3.Back, lean);
-        var current = _model.Basis.GetRotationQuaternion();
-        _model.Basis = new Basis(current.Slerp(target.GetRotationQuaternion(), 1f - Mathf.Exp(-12f * dt)));
+                     * new Basis(Vector3.Back, lean)
+                     * new Basis(Vector3.Right, pitch);
+        _modelRotation = _modelRotation.Slerp(target.GetRotationQuaternion(), 1f - Mathf.Exp(-12f * dt)).Normalized();
+
+        // Tricks: a full barrel roll, added after smoothing so it isn't cut short.
+        if (_trickTimer > 0)
+        {
+            _trickTimer = Mathf.Max(0, _trickTimer - dt);
+            _trickAngle = Mathf.Tau * (1f - _trickTimer / 0.42f) * _trickAxisSign;
+        }
+        else _trickAngle = 0;
+
+        // Squash and stretch: a damped spring back to normal after a landing; a little stretch in the air.
+        var restScale = _wasGrounded ? Vector3.One : new Vector3(0.95f, 1.08f, 0.95f);
+        _squashVelocity += (restScale - _squash) * 220f * dt;
+        _squashVelocity *= Mathf.Exp(-14f * dt);
+        _squash += _squashVelocity * dt;
+
+        // Lag spike: the kart stutters like a dropped frame.
+        var jitter = IsLagged && GD.Randf() < 0.3f
+            ? new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f) * 0.35f
+            : Vector3.Zero;
+
+        _model.Basis = new Basis(_modelRotation) * new Basis(Vector3.Back, _trickAngle) * Basis.FromScale(_squash);
+        _model.Position = jitter;
         _model.Animate(_speed, _steerVisual, DriftTier, _drifting, IsBoosting, dt);
+
+        _bubble.Visible = IsShielded || IsInvincible;
+        if (_bubble.Visible)
+        {
+            var c = IsInvincible ? Color.FromHsv(Time.GetTicksMsec() / 600f % 1f, 0.6f, 1f) : new Color("4dabf7");
+            _bubbleMaterial.Emission = c;
+            _bubbleMaterial.AlbedoColor = new Color(c, 0.2f);
+            bool ending = (IsInvincible ? _starTimer : _shieldTimer) < 1.5f;
+            if (ending) _bubble.Visible = (Time.GetTicksMsec() / 90) % 2 == 0;
+        }
     }
 
     // ---- actions used by pads, hazards and chat ----
@@ -280,11 +477,111 @@ public partial class Kart : CharacterBody3D
 
     public void Hop(float upwardSpeed) => _pendingHop = upwardSpeed;
 
+    /// <summary>Launch off a ramp or jump pad: works mid-air too, and allows a trick.</summary>
+    public void Launch(float upwardSpeed, float minForwardSpeed = 0f)
+    {
+        if (_pendingLaunch || (!_wasGrounded && _verticalSpeed > upwardSpeed * 0.5f)) return; // already flying off this one
+        _pendingHop = upwardSpeed;
+        _pendingLaunch = _pendingTrickable = true;
+        if (_speed < minForwardSpeed) _speed = minForwardSpeed;
+    }
+
     public void Spin(float seconds = 1.1f)
     {
-        if (IsSpinning || IsBoosting) return;
+        if (IsSpinning || IsBoosting || IsInvincible) return;
+        if (ConsumeShield()) return;
         _spinTimer = seconds;
         _drifting = false;
+    }
+
+    /// <summary>
+    /// Hit by a rocket, hammer or a Donation Train: tumble into the air and lose most of your speed.
+    /// Returns false if a shield or invincibility soaked it up.
+    /// </summary>
+    public bool Hit(Node source, float seconds = 1.3f)
+    {
+        if (IsInvincible || _spinTimer > 0.3f) return false;
+        if (ConsumeShield()) return false;
+        _boostTimer = 0;
+        _drifting = false;
+        _spinTimer = seconds;
+        _speed *= 0.35f;
+        _pendingHop = 7f;
+        _pendingLaunch = true;
+        _pendingTrickable = false; // no tricks out of a hit
+        Sfx.PlayAt(this, "spin", GlobalPosition, IsPlayer ? -6f : -14f);
+        return true;
+    }
+
+    private bool ConsumeShield()
+    {
+        if (!IsShielded) return false;
+        _shieldTimer = 0;
+        Sfx.PlayAt(this, "shield_break", GlobalPosition, IsPlayer ? -4f : -12f);
+        return true;
+    }
+
+    public void GiveShield(float seconds) => _shieldTimer = seconds;
+
+    public void StartDonationTrain(float seconds)
+    {
+        _starTimer = seconds;
+        Boost(seconds);
+        _spinTimer = 0;
+    }
+
+    public void LagOut(float seconds)
+    {
+        if (IsInvincible || ConsumeShield()) return;
+        _lagTimer = seconds;
+        _speed *= 0.7f;
+        _drifting = false;
+    }
+
+    // ---- items ----
+
+    /// <summary>Drove through an item box: spin the roulette unless already holding something.</summary>
+    public bool TryGiveItemRoll(ItemKind result)
+    {
+        if (HeldItem != ItemKind.None || RouletteSpinning) return false;
+        _rouletteResult = result;
+        _rouletteTimer = IsPlayer ? 1.4f : 1.0f;
+        _rouletteTick = 0;
+        return true;
+    }
+
+    private void UpdateRoulette(float dt)
+    {
+        if (_rouletteTimer <= 0) return;
+        _rouletteTimer -= dt;
+        _rouletteTick -= dt;
+        if (_rouletteTick <= 0)
+        {
+            var all = ItemCatalog.All;
+            RouletteShowing = all[(int)(GD.Randi() % (uint)all.Count)].Kind;
+            _rouletteTick = 0.07f + 0.1f * Mathf.Clamp(1f - _rouletteTimer, 0, 1);
+            if (IsPlayer) Sfx.Play(this, "roulette", -14f, 0.9f + GD.Randf() * 0.3f);
+        }
+        if (_rouletteTimer > 0) return;
+        HeldItem = _rouletteResult;
+        ItemUses = ItemCatalog.Get(HeldItem)?.Uses ?? 1;
+        RouletteShowing = HeldItem;
+        if (IsPlayer) Sfx.Play(this, "item_get", -6f);
+    }
+
+    private void TryUseItem()
+    {
+        if (HeldItem == ItemKind.None || RouletteSpinning || IsSpinning) return;
+        var used = HeldItem;
+        if (--ItemUses <= 0) { HeldItem = ItemKind.None; ItemUses = 0; }
+        ItemUsed?.Invoke(this, used);
+    }
+
+    public void ClearItem()
+    {
+        HeldItem = ItemKind.None;
+        ItemUses = 0;
+        _rouletteTimer = 0;
     }
 
     public void Respawn(Transform3D at)
@@ -296,6 +593,9 @@ public partial class Kart : CharacterBody3D
         _bump = Vector3.Zero;
         _drifting = false;
         _spinTimer = 0;
+        _lagTimer = 0;
+        _launched = _trickDone = false;
+        _trickTimer = 0;
         StuckTime = 0;
         ResetPhysicsInterpolation();
     }

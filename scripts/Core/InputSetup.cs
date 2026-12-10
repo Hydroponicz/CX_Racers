@@ -13,6 +13,7 @@ public static class InputSetup
     public const string Respawn = "respawn";
     public const string Pause = "pause";
     public const string LookBack = "look_back";
+    public const string UseItem = "use_item";
 
     public static void RegisterActions()
     {
@@ -20,7 +21,8 @@ public static class InputSetup
         Add(Brake, keys: [Key.S, Key.Down], buttons: [JoyButton.X], axis: (JoyAxis.TriggerLeft, 1f));
         Add(SteerLeft, keys: [Key.A, Key.Left], buttons: [JoyButton.DpadLeft], axis: (JoyAxis.LeftX, -1f));
         Add(SteerRight, keys: [Key.D, Key.Right], buttons: [JoyButton.DpadRight], axis: (JoyAxis.LeftX, 1f));
-        Add(Drift, keys: [Key.Shift, Key.Space], buttons: [JoyButton.RightShoulder, JoyButton.LeftShoulder]);
+        Add(Drift, keys: [Key.Shift, Key.Space], buttons: [JoyButton.RightShoulder]);
+        Add(UseItem, keys: [Key.E, Key.Ctrl, Key.Enter], buttons: [JoyButton.LeftShoulder]);
         Add(Respawn, keys: [Key.R], buttons: [JoyButton.Y]);
         Add(Pause, keys: [Key.Escape, Key.P], buttons: [JoyButton.Start]);
         Add(LookBack, keys: [Key.C], buttons: [JoyButton.B]);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CXRacers.Core;
+using CXRacers.Race.Items;
 using CXRacers.Streaming;
 using CXRacers.UI;
 using CXRacers.Voting;
@@ -29,6 +30,12 @@ public partial class RaceHud : CanvasLayer
     private VBoxContainer _resultsList;
     private Label _resultsCountdown;
     private double _flashTime;
+    private PanelContainer _itemPanel;
+    private StyleBoxFlat _itemStyle;
+    private Label _itemIcon, _itemName;
+    private ItemKind _shownItem = (ItemKind)(-1);
+    private bool _shownSpinning;
+    private int _shownUses;
 
     public override void _Ready()
     {
@@ -43,6 +50,23 @@ public partial class RaceHud : CanvasLayer
         topLeft.AddChild(_lap);
         topLeft.AddChild(_time);
         root.AddChild(topLeft);
+
+        // Under the lap counter: the held item.
+        _itemStyle = UiKit.PanelStyle(new Color(0, 0, 0, 0.5f));
+        _itemStyle.SetBorderWidthAll(4);
+        _itemStyle.BorderColor = new Color(1, 1, 1, 0.6f);
+        _itemStyle.SetCornerRadiusAll(18);
+        _itemPanel = new PanelContainer { Position = new Vector2(40, 140), CustomMinimumSize = new Vector2(150, 150) };
+        _itemPanel.AddThemeStyleboxOverride("panel", _itemStyle);
+        var itemBox = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        _itemIcon = UiKit.Label("", 64, Colors.White, HorizontalAlignment.Center);
+        _itemIcon.AddThemeConstantOverride("outline_size", 10);
+        _itemIcon.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.8f));
+        _itemName = UiKit.Label("", 18, Colors.White, HorizontalAlignment.Center);
+        itemBox.AddChild(_itemIcon);
+        itemBox.AddChild(_itemName);
+        _itemPanel.AddChild(itemBox);
+        root.AddChild(_itemPanel);
 
         // Top-right: position.
         _position = UiKit.Label("1st", 96, Colors.White, HorizontalAlignment.Right);
@@ -128,6 +152,33 @@ public partial class RaceHud : CanvasLayer
         _drift.Text = player.IsBoosting ? "BOOST!" : player.DriftTier switch { 1 => "DRIFT ●", 2 => "DRIFT ●●", 3 => "DRIFT ●●●", _ => "" };
         _drift.AddThemeColorOverride("font_color", player.IsBoosting ? new Color("ff922b") :
             player.DriftTier switch { 1 => new Color("4dabf7"), 2 => new Color("ff922b"), _ => new Color("da77f2") });
+    }
+
+    public void SetItem(Kart player)
+    {
+        var kind = player.RouletteSpinning ? player.RouletteShowing : player.HeldItem;
+        bool spinning = player.RouletteSpinning;
+        if (kind == _shownItem && spinning == _shownSpinning && player.ItemUses == _shownUses) return;
+        bool landed = _shownSpinning && !spinning;
+        _shownItem = kind;
+        _shownSpinning = spinning;
+        _shownUses = player.ItemUses;
+
+        var info = ItemCatalog.Get(kind);
+        _itemIcon.Text = info?.Icon ?? "";
+        _itemName.Text = info == null ? "" : spinning ? "..." :
+            info.Kind == ItemKind.TripleNitro ? $"Nitro x{player.ItemUses}  [E]" : $"{info.Name}  [E]";
+        var color = info == null ? new Color(1, 1, 1, 0.35f) : new Color(info.ColorHex);
+        _itemIcon.AddThemeColorOverride("font_color", color.Lightened(0.25f));
+        _itemStyle.BorderColor = info == null ? new Color(1, 1, 1, 0.35f) : color.Lightened(0.2f);
+        _itemStyle.BgColor = info == null ? new Color(0, 0, 0, 0.35f) : new Color(color.Darkened(0.6f), 0.7f);
+        if (landed && info != null)
+        {
+            // Pop when the roulette lands.
+            _itemPanel.PivotOffset = _itemPanel.Size / 2;
+            _itemPanel.Scale = Vector2.One * 1.25f;
+            CreateTween().TweenProperty(_itemPanel, "scale", Vector2.One, 0.25).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+        }
     }
 
     public void SetStandings(IReadOnlyList<Kart> ordered)
