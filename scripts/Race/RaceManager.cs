@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CXRacers.Core;
+using CXRacers.Streaming;
+using CXRacers.Tracks;
+using CXRacers.UI;
+using Godot;
+
+namespace CXRacers.Race;
+
+/// <summary>
+/// Owns one race: builds the track, spawns karts on the grid, runs the countdown,
+/// tracks laps and positions, handles respawns and shows the results.
+/// </summary>
+public partial class RaceManager : Node3D
+{
+    private enum Phase { Countdown, Racing, PlayerFinished, Results }
+
+    private static readonly Color[] KartColors =
+    [
+        new("e03131"), new("1c7ed6"), new("2f9e44"), new("f59f00"), new("ae3ec9"), new("0ca678"),
+        new("f76707"), new("d6336c"), new("4263eb"), new("74b816"), new("15aabf"), new("495057"),
+    ];
+
+    private static readonly string[] BotNames =
+    [
+        "Bolt", "Nitro", "Turbo Tess", "Drifty", "Max Revs", "Skid Kid", "Vroomba", "Apex",
+        "Clutch", "Piston Pete", "Redline", "Gearbox",
+    ];
+
+    public event Action<IReadOnlyList<RaceResult>> RaceCompleted;
+    public event Action QuitRequested;
+    public event Action RestartRequested;
+
+    public TrackBuilder Track { get; private set; }
+    public RaceHud Hud { get; private set; }
+    public Kart Player { get; private set; }
+    public IReadOnlyList<Kart> Karts => _karts;
+    public bool IsRacing => _phase == Phase.Racing || _phase == Phase.PlayerFinished;
+    public Kart Leader => _ordered.FirstOrDefault(k => !k.Finished);
+
+    private TrackDefinition _definition;
+    private readonly List<Kart> _karts = new();
+    private List<Kart> _ordered = new();
+    private ChaseCamera _camera;
+    private Phase _phase = Phase.Countdown;
+    private double _phaseTime;
+    private double _raceTime;
+    private int _laps;
+    private int _finishCount;
+    private List<RaceResult> _results;
+    private readonly Dictionary<Kart, float> _aiSkill = new();
+    private readonly Dictionary<Kart, float> _speedMods = new();
+    private double _gravityTimer, _playerModTimer, _aiModTimer;
+
+    public void Setup(TrackDefinition definition) => _definition = definition;
+
+    public override void _Ready()
+    {
+        var settings = Game.Instance.Settings;
+        var rng = Game.Instance.Rng;
+        _laps = settings.Laps;
+
+        Track = new TrackBuilder();
+        AddChild(Track);
+        Track.Build(_definition);
+        foreach (var pad in Track.BoostPads)
+            pad.BodyEntered += body => { if (body is Kart k) k.Boost(1.2f); };
+
+        // Viewers who typed !join drive the AI karts; bots fill the rest.
+        var viewers = settings.ViewerJoinEnabled ? Game.Instance.TakeRacers(settings.AiCount) : new List<ViewerRacer>();
+        var bots = BotNames.OrderBy(_ => rng.Next()).ToList();
+        var colors = KartColors.OrderBy(_ => rng.Next()).ToList();
+
+        int total = settings.AiCount + 1;
+        for (int i = 0; i < total; i++)
+        {
+            bool isPlayer = i == total - 1; // the player starts at the back of the grid
+            var color = isPlayer ? new Color("ffd43b") : colors[i % colors.Count];
+            var kart = Kart.Create(isPlayer ? settings.PlayerName : bots[i % bots.Count], color, isPlayer);
+            if (isPlayer)
+            {
+                kart.Controller = new PlayerController();
+                Player = kart;
+            }
+            else
+            {
+                kart.Controller = new AiController(Track, new Random(rng.Next()));
+                _aiSkill[kart] = 0.9f + 0.1f * (float)rng.NextDouble();
+                if (i < viewers.Count) kart.SetViewer(viewers[i]);
+            }
+            kart.RespawnRequested += RespawnKart;
+            AddChild(kart);
+            PlaceOnGrid(kart, i);
+            _karts.Add(kart);
+        }
+        _ordered = _karts.ToList();
+
+        _camera = new ChaseCamera { Target = Player, Current = true };
+        AddChild(_camera);
+
+        Hud = new RaceHud();
+        AddChild(Hud);
+        Hud.PauseToggled += TogglePause;
+        Hud.ResumePressed += () => SetPaused(false);
+        Hud.RestartPressed += () => { SetPaused(false); RestartRequested?.Invoke(); };
+        Hud.QuitPressed += () => { SetPaused(false); QuitRequested?.Invoke(); };
+        Hud.ContinuePressed += Continue;
+        Hud.Flash(_definition.Name, Colors.White, 3);
+
+        var chaos = new ChatChaos { Name = "ChatChaos" };
+        chaos.Setup(this);
+        AddChild(chaos);
+
+        StreamHub.Instance.ChatReceived += OnChat;
+    }
+
+    public override void _ExitTree()
+    {
+        if (StreamHub.Instance != null) StreamHub.Instance.ChatReceived -= OnChat;
+    }
+
+    private void PlaceOnGrid(Kart kart, int slot)
+    {
+        int row = slot / 2;
+        float side = slot % 2 == 0 ? -1f : 1f;
+        float offset = -(9f + row * 7f + (side > 0 ? 3f : 0f));
+        var frame = Track.GetFrame(offset, side * Track.HalfWidth * 0.4f, 0.4f);
+        var fwd = -frame.Basis.Z;
+        var flat = new Vector3(fwd.X, 0, fwd.Z).Normalized();
+        kart.Respawn(new Transform3D(Basis.LookingAt(flat, Vector3.Up), frame.Origin));
+        kart.Lap = 0;
+        kart.LastOffset = Mathf.PosMod(offset, Track.Length);
+        kart.Progress = kart.LastOffset; // lap 0 until the kart first crosses the line
+    }
+
+    private void TogglePause()
+    {
+        if (_phase != Phase.Results) SetPaused(!GetTree().Paused);
+    }
+
+    private void SetPaused(bool paused)
+    {
+        GetTree().Paused = paused;
+        Hud.ShowPause(paused);
+    }
+
+    public override void _Process(double delta)
+    {
+        Hud.SetRaceInfo(Player, _laps, _karts.Count, _raceTime);
+        Hud.SetStandings(_ordered);
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        _phaseTime += delta;
+        switch (_phase)
+        {
+            case Phase.Countdown:
+                UpdateCountdown();
+                break;
+            case Phase.Racing:
+            case Phase.PlayerFinished:
+                _raceTime += delta;
+                UpdateRace(delta);
+                break;
+            case Phase.Results:
+                double left = 12 - _phaseTime;
+                Hud.SetResultsCountdown(left);
+                if (left <= 0) Continue();
+                break;
+        }
+    }
+
+    private void UpdateCountdown()
+    {
+        const double length = 3.5;
+        double left = length - _phaseTime;
+        Hud.SetCountdown(left > 3 ? "" : left > 2 ? "3" : left > 1 ? "2" : left > 0 ? "1" : "GO!");
+        if (left > 0) return;
+        foreach (var k in _karts) k.ControlsEnabled = true;
+        SetPhase(Phase.Racing);
+        GetTree().CreateTimer(1.0).Timeout += () => { if (IsInstanceValid(Hud)) Hud.SetCountdown(""); };
+    }
+
+    private void UpdateRace(double delta)
+    {
+        float length = Track.Length;
+        foreach (var k in _karts)
+        {
+            float offset = Track.GetClosestOffset(k.GlobalPosition);
+            float d = offset - k.LastOffset;
+            if (d < -length / 2) k.Lap++;
+            else if (d > length / 2) k.Lap--;
+            k.LastOffset = offset;
+            k.Progress = k.Lap * length + offset;
+
+            if (!k.Finished && k.Lap > _laps) FinishKart(k);
+
+            // Fell off or got stuck: put it back on the racing line.
+            var frame = Track.GetFrame(offset);
+            if (k.GlobalPosition.Y < frame.Origin.Y - 8f) RespawnKart(k);
+            if (!k.IsPlayer && k.ControlsEnabled)
+            {
+                k.StuckTime = Mathf.Abs(k.Speed) < 2f ? k.StuckTime + delta : 0;
+                if (k.StuckTime > 2.5) RespawnKart(k);
+            }
+        }
+
+        _ordered = _karts
+            .OrderByDescending(k => k.Finished)
+            .ThenBy(k => k.Finished ? k.FinishTime : 0)
+            .ThenByDescending(k => k.Progress)
+            .ToList();
+        for (int i = 0; i < _ordered.Count; i++) _ordered[i].Place = i + 1;
+
+        UpdateModifiers(delta);
+
+        if (_phase == Phase.PlayerFinished && (_finishCount == _karts.Count || _phaseTime > 20))
+            ShowResults();
+    }
+
+    private void UpdateModifiers(double delta)
+    {
+        // Light rubber-banding keeps the pack near the streamer, which makes better TV.
+        foreach (var k in _karts)
+        {
+            if (k.IsPlayer) { k.SpeedMultiplier = _playerModTimer > 0 ? _speedMods.GetValueOrDefault(k, 1f) : 1f; continue; }
+            float gap = (Player.Progress - k.Progress) / 150f;
+            float band = _phase == Phase.Racing ? Mathf.Clamp(gap * 0.1f, -0.08f, 0.1f) : 0f;
+            float chaos = _aiModTimer > 0 ? _speedMods.GetValueOrDefault(k, 1f) : 1f;
+            k.SpeedMultiplier = _aiSkill[k] * (1f + band) * chaos;
+        }
+        _playerModTimer = Math.Max(0, _playerModTimer - delta);
+        _aiModTimer = Math.Max(0, _aiModTimer - delta);
+        if (_gravityTimer > 0)
+        {
+            // Moon gravity: everyone bunny-hops every couple of seconds.
+            if ((int)(_gravityTimer / 2.0) != (int)((_gravityTimer - delta) / 2.0))
+                foreach (var k in _karts) k.Hop(6f);
+            _gravityTimer -= delta;
+            if (_gravityTimer <= 0) foreach (var k in _karts) k.GravityScale = 1f;
+        }
+    }
+
+    private void FinishKart(Kart k)
+    {
+        k.Finished = true;
+        k.FinishTime = _raceTime;
+        _finishCount++;
+        if (!k.IsPlayer) return;
+
+        Hud.Flash($"FINISHED {UiKit.Ordinal(_finishCount)}!", new Color("ffd43b"), 5);
+        k.Controller = new AiController(Track, new Random()); // autopilot while the others finish
+        SetPhase(Phase.PlayerFinished);
+    }
+
+    private void ShowResults()
+    {
+        _results = _ordered.Select((k, i) => new RaceResult(
+            i + 1, k.RacerName, k.IsPlayer, k.Finished ? k.FinishTime : null, k.Viewer?.Platform)).ToList();
+        foreach (var k in _karts) k.ControlsEnabled = false;
+        Hud.ShowResults(_results);
+        SetPhase(Phase.Results);
+    }
+
+    private void Continue()
+    {
+        if (_phase != Phase.Results) return;
+        _phase = Phase.Countdown; // guard against double-continue
+        RaceCompleted?.Invoke(_results);
+    }
+
+    private void SetPhase(Phase phase)
+    {
+        _phase = phase;
+        _phaseTime = 0;
+    }
+
+    public void RespawnKart(Kart k)
+    {
+        if (!IsRacing && _phase != Phase.Countdown) return;
+        float offset = Track.GetClosestOffset(k.GlobalPosition);
+        var frame = Track.GetFrame(offset, 0, 0.6f);
+        var fwd = -frame.Basis.Z;
+        k.Respawn(new Transform3D(Basis.LookingAt(new Vector3(fwd.X, 0, fwd.Z).Normalized(), Vector3.Up), frame.Origin));
+        if (k == Player) _camera.Snap();
+    }
+
+    // ---- chat: viewers driving a kart can boost it once per race ----
+
+    private void OnChat(ChatMessage msg)
+    {
+        if (!IsRacing || !ChatCommands.IsCommand(msg.Text, "boost", out _)) return;
+        var kart = _karts.FirstOrDefault(k => k.Viewer != null && k.Viewer.VoterKey == msg.VoterKey);
+        if (kart == null || kart.UsedViewerBoost || kart.Finished) return;
+        kart.UsedViewerBoost = true;
+        kart.Boost(1.5f);
+        Hud.AddChatLine($"[color=#ff922b]🔥 {UiKit.EscapeBbcode(kart.Viewer.Name)} used their boost![/color]");
+    }
+
+    // ---- chaos hooks ----
+
+    public void SpawnOilAheadOfLeader(int count)
+    {
+        var leader = Leader ?? Player;
+        float start = Track.GetClosestOffset(leader.GlobalPosition) + 60f;
+        var rng = Game.Instance.Rng;
+        for (int i = 0; i < count; i++)
+        {
+            float lateral = ((float)rng.NextDouble() * 2 - 1) * Track.HalfWidth * 0.75f;
+            AddChild(OilSlick.Create(Track.GetFrame(start + i * 25f, lateral, 0.02f)));
+        }
+    }
+
+    public void SetGravityScale(float scale, double seconds)
+    {
+        foreach (var k in _karts) k.GravityScale = scale;
+        _gravityTimer = seconds;
+    }
+
+    public void ModifyPlayerSpeed(float multiplier, double seconds)
+    {
+        _speedMods[Player] = multiplier;
+        _playerModTimer = seconds;
+    }
+
+    public void ModifyAiSpeed(float multiplier, double seconds)
+    {
+        foreach (var k in _karts.Where(k => !k.IsPlayer)) _speedMods[k] = multiplier;
+        _aiModTimer = seconds;
+    }
+}

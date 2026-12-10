@@ -1,0 +1,465 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace CXRacers.Tracks;
+
+/// <summary>
+/// Builds a playable track: the racing line curve (used for AI, lap progress and respawns),
+/// and, for placeholder tracks, the road, kerbs, walls, start gantry, scenery and lighting.
+/// </summary>
+public partial class TrackBuilder : Node3D
+{
+    public const uint TrackLayer = 1;
+    public const float KerbWidth = 1.2f;
+    private const float SampleStep = 2f;
+
+    public TrackDefinition Definition { get; private set; }
+    public Curve3D Curve { get; private set; }
+    public float Length { get; private set; }
+    public float HalfWidth => Definition.Width / 2f;
+
+    /// <summary>Distance from the centre line to the inside face of the walls.</summary>
+    public float WallOffset => HalfWidth + KerbWidth;
+
+    /// <summary>Boost pad trigger areas, so the race can hook them up.</summary>
+    public List<Area3D> BoostPads { get; } = new();
+
+    public void Build(TrackDefinition def)
+    {
+        Definition = def;
+        Name = "Track_" + def.Id;
+
+        bool usedArt = TryBuildFromArt(def);
+        if (!usedArt)
+        {
+            Curve = MakeCurve(def.Points);
+            Length = Curve.GetBakedLength();
+            BuildRoad();
+            BuildStartLine();
+            BuildScenery();
+        }
+        BuildGround();
+        BuildBoostPads();
+        if (FindChild("WorldEnvironment", true, false) == null) BuildEnvironment();
+    }
+
+    // ------------------------------------------------------------------ racing line
+
+    /// <summary>A transform on the racing line: -Z points along the track, X to the right.</summary>
+    public Transform3D GetFrame(float offset, float lateral = 0f, float lift = 0f)
+    {
+        offset = Mathf.PosMod(offset, Length);
+        var p = Curve.SampleBaked(offset, true);
+        var ahead = Curve.SampleBaked(Mathf.PosMod(offset + 1.5f, Length), true);
+        var behind = Curve.SampleBaked(Mathf.PosMod(offset - 1.5f, Length), true);
+        var fwd = (ahead - behind).Normalized();
+        var right = fwd.Cross(Vector3.Up).Normalized();
+        var up = right.Cross(fwd).Normalized();
+        return new Transform3D(new Basis(right, up, -fwd), p + right * lateral + up * lift);
+    }
+
+    public float GetClosestOffset(Vector3 globalPosition) => Curve.GetClosestOffset(ToLocal(globalPosition));
+
+    private static Curve3D MakeCurve(Vector3[] pts)
+    {
+        // Bezier handles of (next - prev) / 6 make the curve a uniform Catmull-Rom spline through every point.
+        var curve = new Curve3D { BakeInterval = 0.5f };
+        int n = pts.Length;
+        for (int i = 0; i <= n; i++)
+        {
+            var p = pts[i % n];
+            var tangent = (pts[(i + 1) % n] - pts[(i - 1 + n) % n]) / 6f;
+            curve.AddPoint(p, -tangent, tangent);
+        }
+        return curve;
+    }
+
+    private bool TryBuildFromArt(TrackDefinition def)
+    {
+        if (!ResourceLoader.Exists(def.ArtScenePath)) return false;
+        var scene = GD.Load<PackedScene>(def.ArtScenePath);
+        var root = scene?.Instantiate<Node3D>();
+        if (root == null) return false;
+        AddChild(root);
+
+        if (root.FindChild("RacingLine", true, false) is not Path3D path || path.Curve == null || path.Curve.PointCount < 3)
+        {
+            GD.PushError($"{def.ArtScenePath} needs a Path3D named 'RacingLine' (closed loop). Falling back to the placeholder track.");
+            root.QueueFree();
+            return false;
+        }
+
+        // Copy the path into track space so its transform doesn't matter.
+        var xf = GetRelativeTransform(root, path);
+        Curve = new Curve3D { BakeInterval = 0.5f };
+        for (int i = 0; i < path.Curve.PointCount; i++)
+        {
+            Curve.AddPoint(xf * path.Curve.GetPointPosition(i),
+                xf.Basis * path.Curve.GetPointIn(i), xf.Basis * path.Curve.GetPointOut(i));
+        }
+        if (Curve.GetPointPosition(0).DistanceTo(Curve.GetPointPosition(Curve.PointCount - 1)) > 0.5f)
+            Curve.AddPoint(Curve.GetPointPosition(0), Curve.GetPointIn(0), Curve.GetPointOut(0));
+        Length = Curve.GetBakedLength();
+        return true;
+    }
+
+    private static Transform3D GetRelativeTransform(Node3D root, Node3D node)
+    {
+        var t = Transform3D.Identity;
+        for (Node n = node; n != null && n != root.GetParent(); n = n.GetParent())
+            if (n is Node3D n3) t = n3.Transform * t;
+        return t;
+    }
+
+    // ------------------------------------------------------------------ geometry
+
+    private struct Sample
+    {
+        public Vector3 Pos, Right, Up;
+    }
+
+    private List<Sample> SampleCurve(out int count, out float step)
+    {
+        count = Mathf.Max(16, Mathf.CeilToInt(Length / SampleStep));
+        step = Length / count;
+        var samples = new List<Sample>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var f = GetFrame(i * step);
+            samples.Add(new Sample { Pos = f.Origin, Right = f.Basis.X, Up = f.Basis.Y });
+        }
+        return samples;
+    }
+
+    private void BuildRoad()
+    {
+        var s = SampleCurve(out int n, out float step);
+        float hw = HalfWidth, wall = WallOffset;
+        const float wallHeight = 1.1f, wallThickness = 0.8f, groundY = -0.1f;
+
+        var road = new SurfaceTool();
+        road.Begin(Mesh.PrimitiveType.Triangles);
+        var marks = new SurfaceTool(); // kerbs + centre dashes, vertex coloured
+        marks.Begin(Mesh.PrimitiveType.Triangles);
+        var walls = new SurfaceTool();
+        walls.Begin(Mesh.PrimitiveType.Triangles);
+
+        var roadCollision = new List<Vector3>();
+        var wallCollision = new List<Vector3>();
+
+        var kerbA = new Color("e03131");
+        var kerbB = new Color("f8f9fa");
+        var wallA = Definition.WallColor;
+        var wallB = Definition.WallColor.Darkened(0.35f);
+        var lift = Vector3.Up * 0.02f;
+
+        for (int i = 0; i < n; i++)
+        {
+            var a = s[i];
+            var b = s[(i + 1) % n];
+            float v0 = i * step / Definition.Width, v1 = (i + 1) * step / Definition.Width;
+
+            // Road surface.
+            Quad(road, a.Pos - a.Right * hw, b.Pos - b.Right * hw, b.Pos + b.Right * hw, a.Pos + a.Right * hw,
+                new Vector2(0, v0), new Vector2(0, v1), new Vector2(1, v1), new Vector2(1, v0), a.Up);
+            // Collision covers road + kerbs right up to the walls.
+            AddQuadTris(roadCollision, a.Pos - a.Right * wall, b.Pos - b.Right * wall, b.Pos + b.Right * wall, a.Pos + a.Right * wall);
+
+            // Kerbs.
+            var kerb = (i / 2) % 2 == 0 ? kerbA : kerbB;
+            ColorQuad(marks, a.Pos - a.Right * wall + lift, b.Pos - b.Right * wall + lift, b.Pos - b.Right * hw + lift, a.Pos - a.Right * hw + lift, kerb, a.Up);
+            ColorQuad(marks, a.Pos + a.Right * hw + lift, b.Pos + b.Right * hw + lift, b.Pos + b.Right * wall + lift, a.Pos + a.Right * wall + lift, kerb, a.Up);
+
+            // Centre dashes.
+            if (i % 4 < 2)
+            {
+                var dash = Definition.Night ? Definition.SceneryColor : new Color(1, 1, 1, 1);
+                ColorQuad(marks, a.Pos - a.Right * 0.15f + lift, b.Pos - b.Right * 0.15f + lift, b.Pos + b.Right * 0.15f + lift, a.Pos + a.Right * 0.15f + lift, dash, a.Up);
+            }
+
+            // Walls on both sides: inner face, top, and an outer skirt down to the ground (embankment look).
+            var wc = (i / 3) % 2 == 0 ? wallA : wallB;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var ia = a.Pos + a.Right * wall * side;
+                var ib = b.Pos + b.Right * wall * side;
+                var oa = a.Pos + a.Right * (wall + wallThickness) * side;
+                var ob = b.Pos + b.Right * (wall + wallThickness) * side;
+                var up = Vector3.Up * wallHeight;
+                var down = Vector3.Up * -0.3f;
+
+                ColorQuad(walls, ia + down, ib + down, ib + up, ia + up, wc, -a.Right * side);
+                ColorQuad(walls, ia + up, ib + up, ob + up, oa + up, wc.Lightened(0.15f), Vector3.Up);
+                var ga = new Vector3(oa.X, Mathf.Min(groundY, oa.Y - 0.3f), oa.Z);
+                var gb = new Vector3(ob.X, Mathf.Min(groundY, ob.Y - 0.3f), ob.Z);
+                ColorQuad(walls, oa + up, ob + up, gb, ga, wc.Darkened(0.5f), a.Right * side);
+
+                AddQuadTris(wallCollision, ia + down, ib + down, ib + up * 1.8f, ia + up * 1.8f);
+            }
+        }
+
+        var roadMat = new StandardMaterial3D
+        {
+            AlbedoColor = Definition.RoadColor,
+            Roughness = 0.85f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+        };
+        var colorMat = new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            Roughness = 0.7f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+        };
+        var wallMat = (StandardMaterial3D)colorMat.Duplicate();
+        if (Definition.Night)
+        {
+            wallMat.EmissionEnabled = true;
+            wallMat.Emission = Definition.WallColor;
+            wallMat.EmissionEnergyMultiplier = 0.6f;
+        }
+
+        AddMesh("Road", road, roadMat);
+        AddMesh("Markings", marks, colorMat);
+        AddMesh("Walls", walls, wallMat);
+        AddStaticCollision("RoadCollision", roadCollision);
+        AddStaticCollision("WallCollision", wallCollision);
+    }
+
+    private void BuildStartLine()
+    {
+        var f = GetFrame(0f);
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        const int cols = 10, rows = 2;
+        float w = HalfWidth * 2 / cols, depth = 1.2f;
+        var up = f.Basis.Y * 0.03f;
+        for (int c = 0; c < cols; c++)
+        for (int r = 0; r < rows; r++)
+        {
+            var o = f.Origin - f.Basis.X * HalfWidth + f.Basis.X * (c * w) + f.Basis.Z * (r * depth - depth) + up;
+            var col = (c + r) % 2 == 0 ? Colors.White : new Color("111111");
+            ColorQuad(st, o, o + f.Basis.Z * depth, o + f.Basis.Z * depth + f.Basis.X * w, o + f.Basis.X * w, col, f.Basis.Y);
+        }
+        AddMesh("StartLine", st, new StandardMaterial3D { VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled });
+
+        // Gantry over the line.
+        var gantry = new Node3D { Name = "StartGantry", Transform = f };
+        AddChild(gantry);
+        var mat = new StandardMaterial3D { AlbedoColor = new Color("222831"), Metallic = 0.4f, Roughness = 0.5f };
+        float span = WallOffset + 1.2f;
+        foreach (float side in new[] { -1f, 1f })
+            gantry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.6f, 7f, 0.6f), Material = mat }, Position = new Vector3(side * span, 3.5f, 0) });
+        gantry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(span * 2 + 0.6f, 1.4f, 0.5f), Material = mat }, Position = new Vector3(0, 6.6f, 0) });
+        foreach (float facing in new[] { 0f, Mathf.Pi })
+        {
+            gantry.AddChild(new Label3D
+            {
+                Text = "CX RACERS",
+                FontSize = 160,
+                PixelSize = 0.01f,
+                Modulate = new Color("ffd43b"),
+                OutlineSize = 0,
+                Position = new Vector3(0, 6.6f, facing == 0 ? 0.3f : -0.3f),
+                Rotation = new Vector3(0, facing, 0),
+            });
+        }
+    }
+
+    private void BuildGround()
+    {
+        var ground = new StaticBody3D { Name = "Ground", CollisionLayer = TrackLayer, CollisionMask = 0 };
+        ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, -0.1f) } });
+        ground.AddChild(new MeshInstance3D
+        {
+            Mesh = new PlaneMesh { Size = new Vector2(4000, 4000), Material = new StandardMaterial3D { AlbedoColor = Definition.GroundColor, Roughness = 1f } },
+            Position = new Vector3(0, -0.1f, 0),
+        });
+        AddChild(ground);
+    }
+
+    private void BuildBoostPads()
+    {
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color("ff9f1c"),
+            EmissionEnabled = true,
+            Emission = new Color("ff7b00"),
+            EmissionEnergyMultiplier = 1.5f,
+        };
+        int idx = 0;
+        foreach (float frac in Definition.BoostPads)
+        {
+            float lateral = (idx++ % 3 - 1) * HalfWidth * 0.45f;
+            var pad = new Area3D
+            {
+                Name = $"BoostPad{idx}",
+                Transform = GetFrame(frac * Length, lateral, 0.05f),
+                CollisionLayer = 0,
+                CollisionMask = 2, // karts
+                Monitorable = false,
+            };
+            pad.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(4, 2, 5) }, Position = new Vector3(0, 1, 0) });
+            pad.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4, 0.06f, 5), Material = mat } });
+            pad.AddChild(new Label3D
+            {
+                Text = "^^^",
+                FontSize = 200,
+                PixelSize = 0.01f,
+                Modulate = new Color("fff3bf"),
+                Rotation = new Vector3(-Mathf.Pi / 2, 0, 0),
+                Position = new Vector3(0, 0.05f, 0),
+            });
+            AddChild(pad);
+            BoostPads.Add(pad);
+        }
+    }
+
+    private void BuildScenery()
+    {
+        if (Definition.SceneryCount <= 0) return;
+        // string.GetHashCode is randomised per run, so derive a stable seed to keep scenery identical every race.
+        int seed = 17;
+        foreach (char c in Definition.Id) seed = unchecked(seed * 31 + c);
+        var rng = new Random(seed & 0x7fffffff);
+
+        var min = new Vector3(float.MaxValue, 0, float.MaxValue);
+        var max = new Vector3(float.MinValue, 0, float.MinValue);
+        foreach (var p in Definition.Points)
+        {
+            min = new Vector3(Mathf.Min(min.X, p.X), 0, Mathf.Min(min.Z, p.Z));
+            max = new Vector3(Mathf.Max(max.X, p.X), 0, Mathf.Max(max.Z, p.Z));
+        }
+        min -= new Vector3(140, 0, 140);
+        max += new Vector3(140, 0, 140);
+
+        Mesh mesh = Definition.Scenery switch
+        {
+            SceneryKind.Trees => new CylinderMesh { TopRadius = 0f, BottomRadius = 2.2f, Height = 9f, RadialSegments = 8 },
+            SceneryKind.Rocks => new SphereMesh { Radius = 2.5f, Height = 3.5f, RadialSegments = 7, Rings = 4 },
+            _ => new BoxMesh { Size = new Vector3(8, 1, 8) },
+        };
+        var material = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.9f };
+        if (Definition.Night)
+        {
+            material.EmissionEnabled = true;
+            material.Emission = Definition.SceneryColor;
+            material.EmissionEnergyMultiplier = 0.35f;
+        }
+        mesh.SurfaceSetMaterial(0, material);
+
+        var transforms = new List<Transform3D>();
+        int attempts = 0;
+        float clearance = WallOffset + 8f;
+        while (transforms.Count < Definition.SceneryCount && attempts++ < Definition.SceneryCount * 20)
+        {
+            var pos = new Vector3(Mathf.Lerp(min.X, max.X, rng.NextSingle()), 0, Mathf.Lerp(min.Z, max.Z, rng.NextSingle()));
+            var closest = Curve.GetClosestPoint(pos);
+            if (new Vector2(closest.X - pos.X, closest.Z - pos.Z).Length() < clearance) continue;
+
+            float scale = 0.7f + rng.NextSingle() * 0.9f;
+            var basis = Basis.Identity.Rotated(Vector3.Up, rng.NextSingle() * Mathf.Tau);
+            float height = Definition.Scenery switch
+            {
+                SceneryKind.Trees => 9f * scale,
+                SceneryKind.Rocks => 3.5f * scale,
+                _ => 6f + rng.NextSingle() * 40f,
+            };
+            basis = Definition.Scenery == SceneryKind.Buildings
+                ? basis.Scaled(new Vector3(scale, height, scale))
+                : basis.Scaled(Vector3.One * scale);
+            pos.Y = -0.1f + height / 2f * (Definition.Scenery == SceneryKind.Rocks ? 0.5f : 1f);
+            transforms.Add(new Transform3D(basis, pos));
+        }
+
+        var mm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            Mesh = mesh,
+            InstanceCount = transforms.Count,
+        };
+        for (int i = 0; i < transforms.Count; i++)
+        {
+            mm.SetInstanceTransform(i, transforms[i]);
+            float shade = 0.75f + 0.5f * rng.NextSingle();
+            mm.SetInstanceColor(i, Definition.SceneryColor * new Color(shade, shade, shade, 1));
+        }
+        AddChild(new MultiMeshInstance3D { Name = "Scenery", Multimesh = mm });
+    }
+
+    private void BuildEnvironment()
+    {
+        var sky = new ProceduralSkyMaterial
+        {
+            SkyTopColor = Definition.SkyTop,
+            SkyHorizonColor = Definition.SkyHorizon,
+            GroundHorizonColor = Definition.SkyHorizon,
+            GroundBottomColor = Definition.GroundColor.Darkened(0.4f),
+        };
+        var env = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Sky,
+            Sky = new Sky { SkyMaterial = sky },
+            AmbientLightSource = Godot.Environment.AmbientSource.Sky,
+            AmbientLightEnergy = Definition.Night ? 0.6f : 1f,
+            TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            GlowEnabled = Definition.Night,
+            GlowIntensity = 1.2f,
+            FogEnabled = true,
+            FogLightColor = Definition.SkyHorizon,
+            FogDensity = Definition.Night ? 0.004f : 0.0012f,
+        };
+        AddChild(new WorldEnvironment { Name = "WorldEnvironment", Environment = env });
+        AddChild(new DirectionalLight3D
+        {
+            Name = "Sun",
+            LightColor = Definition.SunColor,
+            LightEnergy = Definition.Night ? 0.35f : 1.1f,
+            ShadowEnabled = true,
+            DirectionalShadowMaxDistance = 220f,
+            RotationDegrees = new Vector3(Definition.SunAngleDeg, 35f, 0),
+        });
+    }
+
+    // ------------------------------------------------------------------ mesh helpers
+
+    private static void Quad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+        Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Vector3 normal)
+    {
+        st.SetNormal(normal);
+        st.SetUV(ua); st.AddVertex(a);
+        st.SetUV(ub); st.AddVertex(b);
+        st.SetUV(uc); st.AddVertex(c);
+        st.SetUV(ua); st.AddVertex(a);
+        st.SetUV(uc); st.AddVertex(c);
+        st.SetUV(ud); st.AddVertex(d);
+    }
+
+    private static void ColorQuad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, Vector3 normal)
+    {
+        st.SetNormal(normal);
+        st.SetColor(color);
+        st.AddVertex(a); st.AddVertex(b); st.AddVertex(c);
+        st.AddVertex(a); st.AddVertex(c); st.AddVertex(d);
+    }
+
+    private static void AddQuadTris(List<Vector3> tris, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    {
+        tris.Add(a); tris.Add(b); tris.Add(c);
+        tris.Add(a); tris.Add(c); tris.Add(d);
+    }
+
+    private void AddMesh(string name, SurfaceTool st, Material material)
+    {
+        st.SetMaterial(material);
+        AddChild(new MeshInstance3D { Name = name, Mesh = st.Commit() });
+    }
+
+    private void AddStaticCollision(string name, List<Vector3> tris)
+    {
+        var body = new StaticBody3D { Name = name, CollisionLayer = TrackLayer, CollisionMask = 0 };
+        body.AddChild(new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = tris.ToArray(), BackfaceCollision = true } });
+        AddChild(body);
+    }
+}

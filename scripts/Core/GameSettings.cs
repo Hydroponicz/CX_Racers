@@ -1,0 +1,126 @@
+using Godot;
+
+namespace CXRacers.Core;
+
+/// <summary>User settings, persisted to user://settings.cfg.</summary>
+public sealed class GameSettings
+{
+    private const string Path = "user://settings.cfg";
+
+    // Player / race
+    public string PlayerName = "Streamer";
+    public int Laps = 3;
+    public int AiCount = 7;
+
+    // Chat features
+    public int MapVoteSeconds = 30;
+    public int MapVoteOptions = 3;
+    public bool ChaosEnabled = true;
+    public int ChaosIntervalSeconds = 45;
+    public int ChaosVoteSeconds = 15;
+    public bool ViewerJoinEnabled = true;
+    public bool ShowChatFeed = true;
+
+    // Twitch
+    public bool TwitchEnabled;
+    public string TwitchChannel = "";
+
+    // Kick
+    public bool KickEnabled;
+    public string KickChannel = "";
+    public long KickChatroomId;
+    public string KickPusherKey = "32cbd69e4b950bf97679";
+    public string KickPusherCluster = "us2";
+
+    // YouTube
+    public bool YouTubeEnabled;
+    public string YouTubeApiKey = "";
+    public string YouTubeVideo = "";
+    public string YouTubeChannelId = "";
+    public double YouTubeMinPollSeconds = 8;
+
+    public static GameSettings Load()
+    {
+        var s = new GameSettings();
+        var cfg = new ConfigFile();
+        if (cfg.Load(Path) != Error.Ok) return s;
+
+        s.PlayerName = (string)cfg.GetValue("race", "player_name", s.PlayerName);
+        s.Laps = (int)cfg.GetValue("race", "laps", s.Laps);
+        s.AiCount = (int)cfg.GetValue("race", "ai_count", s.AiCount);
+
+        s.MapVoteSeconds = (int)cfg.GetValue("chat", "map_vote_seconds", s.MapVoteSeconds);
+        s.MapVoteOptions = (int)cfg.GetValue("chat", "map_vote_options", s.MapVoteOptions);
+        s.ChaosEnabled = (bool)cfg.GetValue("chat", "chaos_enabled", s.ChaosEnabled);
+        s.ChaosIntervalSeconds = (int)cfg.GetValue("chat", "chaos_interval_seconds", s.ChaosIntervalSeconds);
+        s.ChaosVoteSeconds = (int)cfg.GetValue("chat", "chaos_vote_seconds", s.ChaosVoteSeconds);
+        s.ViewerJoinEnabled = (bool)cfg.GetValue("chat", "viewer_join_enabled", s.ViewerJoinEnabled);
+        s.ShowChatFeed = (bool)cfg.GetValue("chat", "show_chat_feed", s.ShowChatFeed);
+
+        s.TwitchEnabled = (bool)cfg.GetValue("twitch", "enabled", s.TwitchEnabled);
+        s.TwitchChannel = (string)cfg.GetValue("twitch", "channel", s.TwitchChannel);
+
+        s.KickEnabled = (bool)cfg.GetValue("kick", "enabled", s.KickEnabled);
+        s.KickChannel = (string)cfg.GetValue("kick", "channel", s.KickChannel);
+        s.KickChatroomId = (long)cfg.GetValue("kick", "chatroom_id", s.KickChatroomId);
+        s.KickPusherKey = (string)cfg.GetValue("kick", "pusher_key", s.KickPusherKey);
+        s.KickPusherCluster = (string)cfg.GetValue("kick", "pusher_cluster", s.KickPusherCluster);
+
+        s.YouTubeEnabled = (bool)cfg.GetValue("youtube", "enabled", s.YouTubeEnabled);
+        s.YouTubeApiKey = (string)cfg.GetValue("youtube", "api_key", s.YouTubeApiKey);
+        s.YouTubeVideo = (string)cfg.GetValue("youtube", "video", s.YouTubeVideo);
+        s.YouTubeChannelId = (string)cfg.GetValue("youtube", "channel_id", s.YouTubeChannelId);
+        s.YouTubeMinPollSeconds = (double)cfg.GetValue("youtube", "min_poll_seconds", s.YouTubeMinPollSeconds);
+
+        s.Clamp();
+        return s;
+    }
+
+    public void Save()
+    {
+        Clamp();
+        var cfg = new ConfigFile();
+        cfg.SetValue("race", "player_name", PlayerName);
+        cfg.SetValue("race", "laps", Laps);
+        cfg.SetValue("race", "ai_count", AiCount);
+
+        cfg.SetValue("chat", "map_vote_seconds", MapVoteSeconds);
+        cfg.SetValue("chat", "map_vote_options", MapVoteOptions);
+        cfg.SetValue("chat", "chaos_enabled", ChaosEnabled);
+        cfg.SetValue("chat", "chaos_interval_seconds", ChaosIntervalSeconds);
+        cfg.SetValue("chat", "chaos_vote_seconds", ChaosVoteSeconds);
+        cfg.SetValue("chat", "viewer_join_enabled", ViewerJoinEnabled);
+        cfg.SetValue("chat", "show_chat_feed", ShowChatFeed);
+
+        cfg.SetValue("twitch", "enabled", TwitchEnabled);
+        cfg.SetValue("twitch", "channel", TwitchChannel);
+
+        cfg.SetValue("kick", "enabled", KickEnabled);
+        cfg.SetValue("kick", "channel", KickChannel);
+        cfg.SetValue("kick", "chatroom_id", KickChatroomId);
+        cfg.SetValue("kick", "pusher_key", KickPusherKey);
+        cfg.SetValue("kick", "pusher_cluster", KickPusherCluster);
+
+        // Stored in plain text in the user data folder; see docs/STREAMING.md.
+        cfg.SetValue("youtube", "enabled", YouTubeEnabled);
+        cfg.SetValue("youtube", "api_key", YouTubeApiKey);
+        cfg.SetValue("youtube", "video", YouTubeVideo);
+        cfg.SetValue("youtube", "channel_id", YouTubeChannelId);
+        cfg.SetValue("youtube", "min_poll_seconds", YouTubeMinPollSeconds);
+
+        var err = cfg.Save(Path);
+        if (err != Error.Ok) GD.PushError($"Couldn't save settings: {err}");
+    }
+
+    private void Clamp()
+    {
+        Laps = Mathf.Clamp(Laps, 1, 20);
+        AiCount = Mathf.Clamp(AiCount, 0, 11);
+        MapVoteSeconds = Mathf.Clamp(MapVoteSeconds, 5, 300);
+        MapVoteOptions = Mathf.Clamp(MapVoteOptions, 2, 6);
+        ChaosIntervalSeconds = Mathf.Clamp(ChaosIntervalSeconds, 15, 600);
+        ChaosVoteSeconds = Mathf.Clamp(ChaosVoteSeconds, 5, 120);
+        YouTubeMinPollSeconds = Mathf.Clamp(YouTubeMinPollSeconds, 2, 120);
+        if (string.IsNullOrWhiteSpace(PlayerName)) PlayerName = "Streamer";
+    }
+}

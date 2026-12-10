@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using CXRacers.Core;
+using Godot;
+
+namespace CXRacers.Streaming;
+
+/// <summary>
+/// Autoload that owns all chat connections and delivers their messages on the main thread.
+/// Game code subscribes to <see cref="ChatReceived"/> and never touches platform specifics.
+/// </summary>
+public partial class StreamHub : Node
+{
+    public static StreamHub Instance { get; private set; }
+
+    private readonly ConcurrentQueue<Action> _mainThread = new();
+    private readonly Dictionary<ChatPlatform, IChatSource> _sources = new();
+    private readonly Dictionary<ChatPlatform, (ConnectionState State, string Text)> _states = new();
+
+    /// <summary>Raised on the main thread for every chat message from every platform.</summary>
+    public event Action<ChatMessage> ChatReceived;
+
+    /// <summary>Raised on the main thread when a platform's connection status changes.</summary>
+    public event Action<ChatPlatform, ConnectionState, string> SourceStateChanged;
+
+    public override void _EnterTree()
+    {
+        Instance = this;
+        ProcessMode = ProcessModeEnum.Always; // keep reading chat while the game is paused
+    }
+
+    public override void _Process(double delta)
+    {
+        // Bounded so a chat flood can't stall a frame.
+        for (int i = 0; i < 500 && _mainThread.TryDequeue(out var action); i++)
+        {
+            try { action(); }
+            catch (Exception e) { GD.PushError($"StreamHub handler failed: {e}"); }
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        foreach (var source in _sources.Values) source.Dispose();
+        _sources.Clear();
+        if (Instance == this) Instance = null;
+    }
+
+    public void ConnectSource(IChatSource source)
+    {
+        DisconnectSource(source.Platform);
+        _sources[source.Platform] = source;
+        var platform = source.Platform;
+        source.MessageReceived += msg => _mainThread.Enqueue(() => ChatReceived?.Invoke(msg));
+        source.StateChanged += (state, text) => _mainThread.Enqueue(() =>
+        {
+            // Ignore late events from a source that has since been replaced.
+            if (!_sources.TryGetValue(platform, out var current) || current != source) return;
+            _states[platform] = (state, text);
+            SourceStateChanged?.Invoke(platform, state, text);
+        });
+        source.Start();
+    }
+
+    public void DisconnectSource(ChatPlatform platform)
+    {
+        if (!_sources.Remove(platform, out var source)) return;
+        source.Dispose();
+        _states[platform] = (ConnectionState.Disconnected, "Disconnected");
+        SourceStateChanged?.Invoke(platform, ConnectionState.Disconnected, "Disconnected");
+    }
+
+    public (ConnectionState State, string Text) GetState(ChatPlatform platform) =>
+        _states.TryGetValue(platform, out var s) ? s : (ConnectionState.Disconnected, "Not connected");
+
+    public bool AnyConnected
+    {
+        get
+        {
+            foreach (var s in _states.Values)
+                if (s.State == ConnectionState.Connected) return true;
+            return false;
+        }
+    }
+
+    /// <summary>(Re)connects every platform that is enabled in settings.</summary>
+    public void ConnectFromSettings(GameSettings s)
+    {
+        if (s.TwitchEnabled) ConnectSource(new TwitchChatSource(s.TwitchChannel));
+        else DisconnectSource(ChatPlatform.Twitch);
+
+        if (s.KickEnabled) ConnectSource(new KickChatSource(s.KickChannel, s.KickChatroomId, s.KickPusherKey, s.KickPusherCluster));
+        else DisconnectSource(ChatPlatform.Kick);
+
+        if (s.YouTubeEnabled) ConnectSource(new YouTubeChatSource(s.YouTubeApiKey, s.YouTubeVideo, s.YouTubeChannelId, s.YouTubeMinPollSeconds));
+        else DisconnectSource(ChatPlatform.YouTube);
+    }
+
+    /// <summary>
+    /// Injects a fake message for testing without a stream. "name: text" sets the user name,
+    /// so you can simulate many viewers voting.
+    /// </summary>
+    public void InjectLocal(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return;
+        string user = "streamer", text = line.Trim();
+        int colon = text.IndexOf(':');
+        if (colon > 0 && colon < 24 && !text[..colon].Contains(' '))
+        {
+            user = text[..colon];
+            text = text[(colon + 1)..].Trim();
+        }
+        ChatReceived?.Invoke(new ChatMessage(ChatPlatform.Local, user.ToLowerInvariant(), user, text, IsBroadcaster: user == "streamer"));
+    }
+
+    public static Color PlatformColor(ChatPlatform platform) => platform switch
+    {
+        ChatPlatform.Twitch => new Color("9146ff"),
+        ChatPlatform.Kick => new Color("53fc18"),
+        ChatPlatform.YouTube => new Color("ff3b3b"),
+        _ => new Color("dddddd"),
+    };
+}

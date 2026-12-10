@@ -1,0 +1,44 @@
+; Engine configuration file.
+; Godot 4.7 (.NET / C#)
+
+config_version=5
+
+[application]
+
+config/name="CX Racers"
+config/description="Stream-integrated 3D kart racer. Chat on Twitch, Kick and YouTube votes on tracks and chaos events."
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/icon="res://icon.svg"
+
+[autoload]
+
+StreamHub="*res://scripts/Streaming/StreamHub.cs"
+Game="*res://scripts/Core/Game.cs"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/mode=2
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[dotnet]
+
+project/assembly_name="CXRacers"
+
+[layer_names]
+
+3d_physics/layer_1="Track"
+3d_physics/layer_2="Karts"
+3d_physics/layer_3="Triggers"
+
+[physics]
+
+common/physics_ticks_per_second=60
+common/physics_interpolation=true
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
