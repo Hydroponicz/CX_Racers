@@ -187,8 +187,26 @@ public class YouTubeParsingTests
     }
 }
 
+public class BoostCommandTests
+{
+    [Theory]
+    [InlineData("boost", true)]
+    [InlineData("!boost", true)]
+    [InlineData("BOOST!!", true)]
+    [InlineData("  Boost pls ", true)]
+    [InlineData("boosted lol", false)]
+    [InlineData("no boost", false)]
+    [InlineData("", false)]
+    public void RecognisesBoost(string text, bool expected) => Assert.Equal(expected, ChatCommands.IsBoost(text));
+}
+
 public class AnnouncementTests
 {
+    [Fact]
+    public void RaceStartNamesTheDrivers() =>
+        Assert.Equal("🏎️ GO! Driving for chat: a, b. Drivers, type boost for a speed boost (every 20s)!",
+            Announcements.RaceStart(new[] { "a", "b" }, 20));
+
     [Fact]
     public void BuildsVoteAndResultTexts()
     {

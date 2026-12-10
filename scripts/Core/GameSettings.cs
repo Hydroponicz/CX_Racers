@@ -21,6 +21,8 @@ public sealed class GameSettings
     public int ChaosVoteSeconds = 15;
     public bool ViewerJoinEnabled = true;
     public bool ShowChatFeed = true;
+    /// <summary>Seconds a viewer driving a kart must wait between "boost"s (0 = once per race).</summary>
+    public int ViewerBoostCooldown = 20;
 
     // Twitch
     public bool TwitchEnabled;
@@ -77,6 +79,7 @@ public sealed class GameSettings
         s.ChaosVoteSeconds = (int)cfg.GetValue("chat", "chaos_vote_seconds", s.ChaosVoteSeconds);
         s.ViewerJoinEnabled = (bool)cfg.GetValue("chat", "viewer_join_enabled", s.ViewerJoinEnabled);
         s.ShowChatFeed = (bool)cfg.GetValue("chat", "show_chat_feed", s.ShowChatFeed);
+        s.ViewerBoostCooldown = (int)cfg.GetValue("chat", "viewer_boost_cooldown", s.ViewerBoostCooldown);
 
         s.TwitchEnabled = (bool)cfg.GetValue("twitch", "enabled", s.TwitchEnabled);
         s.TwitchChannel = (string)cfg.GetValue("twitch", "channel", s.TwitchChannel);
@@ -121,6 +124,7 @@ public sealed class GameSettings
         cfg.SetValue("chat", "chaos_vote_seconds", ChaosVoteSeconds);
         cfg.SetValue("chat", "viewer_join_enabled", ViewerJoinEnabled);
         cfg.SetValue("chat", "show_chat_feed", ShowChatFeed);
+        cfg.SetValue("chat", "viewer_boost_cooldown", ViewerBoostCooldown);
 
         cfg.SetValue("twitch", "enabled", TwitchEnabled);
         cfg.SetValue("twitch", "channel", TwitchChannel);
@@ -151,6 +155,7 @@ public sealed class GameSettings
         MapVoteOptions = Mathf.Clamp(MapVoteOptions, 2, 6);
         ChaosIntervalSeconds = Mathf.Clamp(ChaosIntervalSeconds, 15, 600);
         ChaosVoteSeconds = Mathf.Clamp(ChaosVoteSeconds, 5, 120);
+        ViewerBoostCooldown = Mathf.Clamp(ViewerBoostCooldown, 0, 120);
         YouTubeMinPollSeconds = Mathf.Clamp(YouTubeMinPollSeconds, 2, 120);
         if (string.IsNullOrWhiteSpace(PlayerName)) PlayerName = "Streamer";
     }

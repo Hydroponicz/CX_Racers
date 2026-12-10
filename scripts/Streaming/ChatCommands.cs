@@ -23,6 +23,16 @@ public static class ChatCommands
         return int.TryParse(token, out int n) && n >= 1 && n <= optionCount ? n : 0;
     }
 
+    /// <summary>
+    /// "boost", "!boost", "Boost!", "BOOST" or "boost pls": the first word is boost, with or without "!".
+    /// </summary>
+    public static bool IsBoost(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        string word = text.Trim().Split(' ', 2)[0].Trim('!');
+        return word.Equals("boost", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>True if the message is <c>!command</c> (case-insensitive), with any arguments in <paramref name="args"/>.</summary>
     public static bool IsCommand(string text, string command, out string args)
     {

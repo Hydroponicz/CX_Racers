@@ -20,11 +20,21 @@ public partial class Main : Node
         // --screen: menu | settings | vote | race[:track_id]
         // --screenshot: save the window after ~2 seconds and quit.
         // --join=alice,bob: pretend these viewers typed !join (to test viewer karts without a stream).
+        // --say=5:alice: boost   fake chat line after 5 seconds (repeatable).
+        // --screenshot-delay=6   seconds before the screenshot (default 2).
         string screen = "menu", screenshot = "";
+        double screenshotDelay = 2;
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
             if (arg.StartsWith("--screen=")) screen = arg["--screen=".Length..];
             else if (arg.StartsWith("--screenshot=")) screenshot = arg["--screenshot=".Length..];
+            else if (arg.StartsWith("--screenshot-delay=")) screenshotDelay = double.Parse(arg["--screenshot-delay=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+            else if (arg.StartsWith("--say=") && arg.IndexOf(':') is int colon and > 6)
+            {
+                double at = double.Parse(arg[6..colon], System.Globalization.CultureInfo.InvariantCulture);
+                string line = arg[(colon + 1)..];
+                GetTree().CreateTimer(at, processAlways: true).Timeout += () => StreamHub.Instance.InjectLocal(line);
+            }
             else if (arg.StartsWith("--join="))
                 foreach (var name in arg["--join=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))
                     StreamHub.Instance.InjectLocal($"{name.Trim()}: !join");
@@ -35,12 +45,12 @@ public partial class Main : Node
         else if (screen.StartsWith("race")) StartRace(TrackLibrary.Get(screen.Contains(':') ? screen[(screen.IndexOf(':') + 1)..] : ""));
         else ShowMainMenu();
 
-        if (screenshot.Length > 0) TakeScreenshotAndQuit(screenshot);
+        if (screenshot.Length > 0) TakeScreenshotAndQuit(screenshot, screenshotDelay);
     }
 
-    private async void TakeScreenshotAndQuit(string path)
+    private async void TakeScreenshotAndQuit(string path, double delay)
     {
-        await ToSignal(GetTree().CreateTimer(2.0, processAlways: true), SceneTreeTimer.SignalName.Timeout);
+        await ToSignal(GetTree().CreateTimer(delay, processAlways: true), SceneTreeTimer.SignalName.Timeout);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var err = GetViewport().GetTexture().GetImage().SavePng(path);
         GD.Print($"Screenshot saved to {path}: {err}");

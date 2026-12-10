@@ -51,6 +51,7 @@ public partial class SettingsMenu : Control
         Number(chat, "Seconds between chaos votes", 15, 600, () => _s.ChaosIntervalSeconds, v => _s.ChaosIntervalSeconds = v);
         Number(chat, "Chaos vote length (s)", 5, 120, () => _s.ChaosVoteSeconds, v => _s.ChaosVoteSeconds = v);
         Check(chat, "Viewers can !join races", () => _s.ViewerJoinEnabled, v => _s.ViewerJoinEnabled = v);
+        Number(chat, "Viewer boost every (s, 0 = once)", 0, 120, () => _s.ViewerBoostCooldown, v => _s.ViewerBoostCooldown = v);
         Check(chat, "Show chat in race HUD", () => _s.ShowChatFeed, v => _s.ShowChatFeed = v);
 
         Section(left, "Test without a stream");

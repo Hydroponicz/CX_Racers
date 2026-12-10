@@ -182,6 +182,9 @@ public partial class RaceManager : Node3D
         if (left > 0) return;
         foreach (var k in _karts) k.ControlsEnabled = true;
         SetPhase(Phase.Racing);
+        var drivers = _karts.Where(k => k.Viewer != null).Select(k => k.RacerName).ToList();
+        if (drivers.Count > 0)
+            StreamHub.Instance.Announce(Announcements.RaceStart(drivers, Game.Instance.Settings.ViewerBoostCooldown));
         GetTree().CreateTimer(1.0).Timeout += () => { if (IsInstanceValid(Hud)) Hud.SetCountdown(""); };
     }
 
@@ -291,16 +294,19 @@ public partial class RaceManager : Node3D
         if (k == Player) _camera.Snap();
     }
 
-    // ---- chat: viewers driving a kart can boost it once per race ----
+    // ---- chat: viewers driving a kart type "boost" for a speed boost, with a cooldown ----
 
     private void OnChat(ChatMessage msg)
     {
-        if (!IsRacing || !ChatCommands.IsCommand(msg.Text, "boost", out _)) return;
+        if (!IsRacing || !ChatCommands.IsBoost(msg.Text)) return;
         var kart = _karts.FirstOrDefault(k => k.Viewer != null && k.Viewer.VoterKey == msg.VoterKey);
-        if (kart == null || kart.UsedViewerBoost || kart.Finished) return;
+        if (kart == null || kart.Finished || _raceTime < kart.ViewerBoostReadyAt) return; // still cooling down: ignore quietly
+        int cooldown = Game.Instance.Settings.ViewerBoostCooldown;
+        if (cooldown == 0 && kart.UsedViewerBoost) return; // 0 = once per race
         kart.UsedViewerBoost = true;
+        kart.ViewerBoostReadyAt = _raceTime + cooldown;
         kart.Boost(1.5f);
-        Hud.AddChatLine($"[color=#ff922b]🔥 {UiKit.EscapeBbcode(kart.Viewer.Name)} used their boost![/color]");
+        Hud.AddChatLine($"[color=#ff922b]🔥 {UiKit.EscapeBbcode(kart.Viewer.Name)} boosted![/color]");
     }
 
     // ---- chaos hooks ----

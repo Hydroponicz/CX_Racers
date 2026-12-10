@@ -17,7 +17,7 @@ plain text**, so don't share that file or show it on stream.
 | `1`, `2`, `3`… (also `!1`, `#1`, `!vote 1`, `!v 1`) | Track vote screen | Vote for the next track. One vote per viewer; voting again changes it. |
 | `1`, `2`, `3` | During a chaos vote in a race | Vote for a chaos event (oil spill, turbo for everyone, moon gravity, anchor the streamer, ...) |
 | `!join` | Any time | Queue up to drive one of the AI karts. Your name shows over the kart. Seats rotate each race. |
-| `!boost` | During a race you're driving in | Boost your kart once per race. |
+| `boost` (also `!boost`, `Boost!`) | During a race you're driving in | Speed boost for your kart. Then wait for the cooldown (Settings → Viewer boost every, default 20 s; 0 = once per race). Messages during the cooldown are ignored. |
 
 The streamer can press number keys on the vote screen to vote, click a track card to pick it
 outright, end the vote early, or add 15 s.

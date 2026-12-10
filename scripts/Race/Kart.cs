@@ -44,6 +44,8 @@ public partial class Kart : CharacterBody3D
     public double FinishTime;
     public int Place;
     public double StuckTime;
+    /// <summary>Race time at which this kart's viewer can boost again (see RaceManager.OnChat).</summary>
+    public double ViewerBoostReadyAt;
     public bool UsedViewerBoost;
 
     public event Action<Kart> RespawnRequested;

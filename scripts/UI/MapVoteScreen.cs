@@ -212,7 +212,7 @@ public partial class MapVoteScreen : Control
         var roster = Game.Instance.Roster;
         int seats = Game.Instance.Settings.AiCount;
         _roster.Text = roster.Count == 0
-            ? "No viewers queued yet. Chat can type !join to drive a kart (and !boost once per race)."
+            ? "No viewers queued yet. Chat can type !join to drive a kart, then boost during the race."
             : $"Racing next ({Math.Min(seats, roster.Count)}/{seats} seats): " + string.Join(", ", roster.Take(seats).Select(r => r.Name)) +
               (roster.Count > seats ? $"  (+{roster.Count - seats} waiting)" : "");
     }

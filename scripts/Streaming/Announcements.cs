@@ -15,6 +15,14 @@ public static class Announcements
         : totalVotes == 0 ? $"🏁 No votes, so it's a random pick: {track}!"
         : $"🏁 {track} wins with {votes} of {totalVotes} vote{(totalVotes == 1 ? "" : "s")}!";
 
+    /// <summary>At GO, when viewers are driving.</summary>
+    public static string RaceStart(IReadOnlyList<string> drivers, int boostCooldown)
+    {
+        string names = string.Join(", ", drivers.Take(10)) + (drivers.Count > 10 ? $" +{drivers.Count - 10} more" : "");
+        string boost = boostCooldown > 0 ? $"type boost for a speed boost (every {boostCooldown}s)" : "type boost once for a speed boost";
+        return $"🏎️ GO! Driving for chat: {names}. Drivers, {boost}!";
+    }
+
     public static string ChaosVote(IReadOnlyList<string> events, int seconds) =>
         $"💥 CHAOS VOTE! Type the number: {Numbered(events)} ({seconds}s)";
 
