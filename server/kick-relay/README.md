@@ -1,8 +1,9 @@
-# CX Racers Kick relay
+# CX Racers relay (Kick + YouTube)
 
 Kick only delivers chat through webhooks to a public HTTPS server. This small Node.js server
-receives them and forwards each channel's chat to the games playing on that channel. **One
-deployment serves every streamer**, and streamers only type their channel name in the game.
+receives them and forwards each channel's chat to the games playing on that channel. It also
+reads YouTube live chat with one server-side API key. **One deployment serves every streamer**,
+and streamers only type their channel name in the game.
 
 ```
 Kick ──webhook──▶ POST /kick/webhook ──┐
@@ -13,6 +14,8 @@ game ◀──websocket── GET /ws?channel=x ─┘
 - `GET /`: health check (`{"ok":true,"channels":N,"sockets":N}`).
 - `GET /ws?channel=<slug>` (WebSocket): sends `status`, `chat`, `error` and `ping` messages as JSON.
 - `POST /kick/webhook`: Kick's event webhook. Requests without a valid Kick signature get 401.
+- `GET /yt/ws?target=<@handle | stream link | video id | UC… channel id>` (WebSocket): the same
+  messages, for that channel's current YouTube live chat.
 - `GET /kick/login?key_hash=…` and `GET /kick/callback`: a streamer connects the chat bot (see "Chat bot" below).
 
 It only uses Kick's official public API, with an app access token (client credentials).
@@ -66,6 +69,37 @@ The game has the official relays built in (`DefaultKickRelayUrls` in `scripts/Co
 `https://kick.hydroponicz.wtf` first, then `https://cxracers-production.up.railway.app` if the
 first can't be reached. Streamers only tick Enabled and enter their channel name.
 **Relay (advanced)** in Settings overrides this, for anyone running their own relay; leave it blank otherwise.
+
+## YouTube
+
+Set `YOUTUBE_API_KEY` on Railway: in Google Cloud Console create a project, enable **YouTube Data
+API v3**, create an **API key** and restrict it to that API. Without the variable, YouTube via the
+relay is off (the health page says `"youtube": "not configured"`).
+
+**Quota is the hard limit.** A Google project gets 10,000 units a day by default (reset at
+midnight Pacific), for everyone using the relay together:
+
+| Call | Units | When |
+|---|---|---|
+| `channels.list` (forHandle) | 1 | streamer enters an @handle |
+| `playlistItems.list` + `videos.list` | 2 | find the channel's live video (instead of `search.list`, 100 units) |
+| `liveChatMessages.streamList` | 5 | per connection; YouTube closes each after ~10 s |
+
+So one live chat costs about **1,800 units per hour**: the default quota covers roughly 5 hours
+of streaming per day across all streamers. To keep within it:
+
+- One stream per live chat, however many games read it; it stops 20 s after the last game leaves.
+- Lookups are cached (live: 10 min, not live: 2 min), so retrying games don't cost more.
+- `YOUTUBE_DAILY_BUDGET` (default 9500) stops the relay before Google does. When it's used up,
+  games show "the shared YouTube quota for today is used up".
+- Streamers can put their **own API key** in the game's Settings (YouTube → Own API key). Their
+  game then reads chat directly on their own quota and doesn't use the relay at all.
+
+To serve more streamers, ask Google for more quota: Google Cloud Console → YouTube Data API v3 →
+Quotas → apply for an increase (the "YouTube API Services - Audit and Quota Extension Form").
+It's free, but Google reviews the app against the YouTube API terms first and that can take weeks.
+
+The health page (`GET /`) shows `youtube.units_used` for the current day.
 
 ## Chat bot
 

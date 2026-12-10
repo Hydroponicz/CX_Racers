@@ -94,8 +94,20 @@ public partial class StreamHub : Node
         if (s.KickEnabled) ConnectSource(new KickChatSource(s.KickChannel, s.KickBotKey, s.KickRelayUrls));
         else DisconnectSource(ChatPlatform.Kick);
 
-        if (s.YouTubeEnabled) ConnectSource(new YouTubeChatSource(s.YouTubeApiKey, s.YouTubeVideo, s.YouTubeChannelId, s.YouTubeMinPollSeconds));
+        if (s.YouTubeEnabled) ConnectSource(CreateYouTubeSource(s));
         else DisconnectSource(ChatPlatform.YouTube);
+    }
+
+    /// <summary>
+    /// Through the relay (nothing to set up but the channel), or directly with the streamer's own
+    /// API key, which uses their own quota instead of the shared one.
+    /// </summary>
+    private static IChatSource CreateYouTubeSource(GameSettings s)
+    {
+        string target = s.YouTubeTarget.Trim();
+        if (s.YouTubeApiKey.Trim().Length == 0) return new YouTubeRelaySource(target, s.KickRelayUrls);
+        bool isChannelId = target.StartsWith("UC") && target.Length == 24;
+        return new YouTubeChatSource(s.YouTubeApiKey, isChannelId ? "" : target, isChannelId ? target : "", s.YouTubeMinPollSeconds);
     }
 
     /// <summary>Whether <see cref="Announce"/> posts anything (Settings: bot messages).</summary>

@@ -52,6 +52,9 @@ public sealed class GameSettings
 
     // YouTube
     public bool YouTubeEnabled;
+    /// <summary>Channel (@handle) or live stream link. Read through the relay unless an own API key is set.</summary>
+    public string YouTubeTarget = "";
+    /// <summary>Optional own YouTube Data API key: reads chat directly, using the streamer's own quota.</summary>
     public string YouTubeApiKey = "";
     public string YouTubeVideo = "";
     public string YouTubeChannelId = "";
@@ -85,12 +88,15 @@ public sealed class GameSettings
         s.KickBotAnnounce = (bool)cfg.GetValue("kick", "bot_announce", s.KickBotAnnounce);
 
         s.YouTubeEnabled = (bool)cfg.GetValue("youtube", "enabled", s.YouTubeEnabled);
+        s.YouTubeTarget = (string)cfg.GetValue("youtube", "target", s.YouTubeTarget);
         s.YouTubeApiKey = (string)cfg.GetValue("youtube", "api_key", s.YouTubeApiKey);
         s.YouTubeVideo = (string)cfg.GetValue("youtube", "video", s.YouTubeVideo);
         s.YouTubeChannelId = (string)cfg.GetValue("youtube", "channel_id", s.YouTubeChannelId);
         s.YouTubeMinPollSeconds = (double)cfg.GetValue("youtube", "min_poll_seconds", s.YouTubeMinPollSeconds);
 
         s.Clamp();
+        // Older settings had separate video and channel-ID fields.
+        if (s.YouTubeTarget.Length == 0) s.YouTubeTarget = s.YouTubeVideo.Length > 0 ? s.YouTubeVideo : s.YouTubeChannelId;
         if (s.KickBotKey.Length < 32)
         {
             // First run: create this install's secret for the Kick bot link, and keep it.
@@ -127,6 +133,7 @@ public sealed class GameSettings
 
         // Stored in plain text in the user data folder; see docs/STREAMING.md.
         cfg.SetValue("youtube", "enabled", YouTubeEnabled);
+        cfg.SetValue("youtube", "target", YouTubeTarget);
         cfg.SetValue("youtube", "api_key", YouTubeApiKey);
         cfg.SetValue("youtube", "video", YouTubeVideo);
         cfg.SetValue("youtube", "channel_id", YouTubeChannelId);

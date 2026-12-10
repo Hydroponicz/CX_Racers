@@ -87,10 +87,9 @@ public partial class SettingsMenu : Control
         Section(right, "YouTube");
         var yt = Grid(right);
         Check(yt, "Enabled", () => _s.YouTubeEnabled, v => _s.YouTubeEnabled = v);
-        Text(yt, "API key", () => _s.YouTubeApiKey, v => _s.YouTubeApiKey = v, "YouTube Data API v3 key", secret: true);
-        Text(yt, "Live video URL or ID", () => _s.YouTubeVideo, v => _s.YouTubeVideo = v, "https://youtube.com/live/...");
-        Text(yt, "…or channel ID (UC...)", () => _s.YouTubeChannelId, v => _s.YouTubeChannelId = v, "costs more API quota");
-        Number(yt, "Min seconds between polls", 2, 120, () => (int)_s.YouTubeMinPollSeconds, v => _s.YouTubeMinPollSeconds = v);
+        Text(yt, "Channel or stream link", () => _s.YouTubeTarget, v => _s.YouTubeTarget = v, "@yourchannel or stream link");
+        Text(yt, "Own API key (advanced)", () => _s.YouTubeApiKey, v => _s.YouTubeApiKey = v, "optional: uses your own quota", secret: true);
+        Number(yt, "Own key: seconds between polls", 2, 120, () => (int)_s.YouTubeMinPollSeconds, v => _s.YouTubeMinPollSeconds = v);
         _youtubeStatus = Status(right);
 
         var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };

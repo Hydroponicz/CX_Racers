@@ -8,6 +8,7 @@ import { KickApi } from './kick.js';
 import { Relay } from './relay.js';
 import { Bot } from './bot.js';
 import { LinkStore } from './store.js';
+import { YouTubeApi, YouTubeHub } from './youtube.js';
 
 const PORT = Number(process.env.PORT) || 8080;
 const { KICK_CLIENT_ID, KICK_CLIENT_SECRET } = process.env;
@@ -38,6 +39,16 @@ const webhooks = { received: 0, rejected_signature: 0, chat_delivered: 0, chat_n
 const firstChatLogged = new Set();
 let lastRejectLog = 0;
 
+// YouTube: optional. One API key for everyone; see README for the quota limits.
+const youtube = process.env.YOUTUBE_API_KEY
+  ? new YouTubeHub(new YouTubeApi({
+    apiKey: process.env.YOUTUBE_API_KEY,
+    dailyBudget: Number(process.env.YOUTUBE_DAILY_BUDGET) || undefined,
+    base: process.env.YOUTUBE_API_BASE || undefined,        // overridable for local testing only
+    streamBase: process.env.YOUTUBE_API_BASE || undefined,
+  }))
+  : null;
+
 const MAX_BODY = 64 * 1024;
 const MAX_AGE_MS = 10 * 60_000; // reject replays of old webhooks
 
@@ -45,7 +56,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://relay');
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, service: 'cx-racers-kick-relay', ...relay.stats(), bot_login: Boolean(PUBLIC_URL), webhooks }));
+    res.end(JSON.stringify({ ok: true, service: 'cx-racers-kick-relay', ...relay.stats(), bot_login: Boolean(PUBLIC_URL), webhooks, youtube: youtube ? youtube.stats() : 'not configured' }));
     return;
   }
   if (req.method === 'GET' && url.pathname === '/kick/login') {
@@ -119,8 +130,9 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://relay');
-  if (url.pathname !== '/ws') { socket.destroy(); return; }
-  wss.handleUpgrade(req, socket, head, (ws) => onGame(ws, req, url));
+  if (url.pathname === '/ws') wss.handleUpgrade(req, socket, head, (ws) => onGame(ws, req, url));
+  else if (url.pathname === '/yt/ws') wss.handleUpgrade(req, socket, head, (ws) => onYouTubeGame(ws, req, url));
+  else socket.destroy();
 });
 
 function page(res, status, title, text) {
@@ -146,6 +158,19 @@ async function onGame(ws, req, url) {
     ws.send(JSON.stringify({ type: 'status', state: 'connected', ...info }));
   } catch (e) {
     ready(false);
+    ws.send(JSON.stringify({ type: 'error', message: e.message }));
+    ws.close(4000, 'rejected');
+  }
+}
+
+async function onYouTubeGame(ws, req, url) {
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+  ws.on('error', () => {});
+  try {
+    if (!youtube) throw new Error("YouTube isn't set up on this relay.");
+    const info = await youtube.addSocket(ws, url.searchParams.get('target'), ip);
+    ws.send(JSON.stringify({ type: 'status', state: 'connected', slug: info.video_id }));
+  } catch (e) {
     ws.send(JSON.stringify({ type: 'error', message: e.message }));
     ws.close(4000, 'rejected');
   }

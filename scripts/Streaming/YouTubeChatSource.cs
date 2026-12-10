@@ -44,7 +44,7 @@ public sealed class YouTubeChatSource : ChatSourceBase
                 throw new ChatConfigException("That YouTube channel isn't live right now.");
         }
         if (videoId.Length == 0)
-            throw new ChatConfigException("Enter your live stream's video ID/URL (or channel ID) in Settings.");
+            throw new ChatConfigException("With your own API key, enter your live stream link or channel ID (UC...). To use an @handle, clear the API key.");
 
         string liveChatId = YouTubeParser.ParseActiveLiveChatId(
             await GetAsync($"videos?part=liveStreamingDetails&id={videoId}", ct));

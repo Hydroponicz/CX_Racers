@@ -64,18 +64,22 @@ To try it all without going live, use **Settings → Test without a stream**: ty
 
 ## YouTube
 
-- Needs: a **YouTube Data API v3 key** and either the live stream's URL/video ID or your
-  channel ID (`UC...`).
-  1. Google Cloud Console → create a project → enable *YouTube Data API v3*.
-  2. Credentials → Create credentials → API key. Restrict it to the YouTube Data API.
-  3. Paste it into Settings.
-- How: polls `liveChat/messages`. Messages sent before the game connected are skipped so old
-  chat can't vote.
-- **Quota:** every poll spends API quota (projects get 10,000 units/day by default), and looking
-  a stream up by channel ID uses a search call, which costs much more than a video lookup.
-  Use the live video URL when you can, and raise *Min seconds between polls* if you run out.
-  The game shows "quota used up" when it happens.
-- File: `scripts/Streaming/YouTubeChatSource.cs`
+- Needs: only your channel (`@yourhandle`) or your live stream link. Go live first.
+- How: the official CX Racers relay reads YouTube live chat with its own API key
+  (`liveChatMessages.streamList`) and forwards it to the game, so streamers don't need a Google
+  account or key. File: `scripts/Streaming/YouTubeRelaySource.cs`.
+- Finding the stream from an @handle uses the channel's uploads list. If your stream is
+  **unlisted** it isn't there: paste the stream link instead.
+- **Shared quota:** YouTube gives the relay a fixed daily API quota (about 5 hours of live chat
+  per day for everyone, until Google grants more; see `server/kick-relay/README.md`). If the
+  status says the shared quota is used up, add your own key:
+- **Own API key (advanced):** with a key in Settings, the game reads chat directly on your own
+  quota (`scripts/Streaming/YouTubeChatSource.cs`) and the relay isn't used. Get one in Google
+  Cloud Console: create a project, enable "YouTube Data API v3", create an API key. With your own
+  key, enter the stream link or channel ID (UC...); @handles need the relay. Each poll costs 5
+  units of your 10,000 a day, so "seconds between polls" sets how long a day's stream lasts.
+  **The key is stored in plain text in settings.cfg**, so don't show that file on stream.
+- Members show as subscribers, the channel owner as broadcaster, moderators as moderators.
 
 ## Adding a platform or feature
 

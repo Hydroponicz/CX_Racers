@@ -118,6 +118,17 @@ public class KickParsingTests
     }
 
     [Fact]
+    public void BuildsYouTubeRelayUriAndParsesYouTubeChat()
+    {
+        Assert.Equal("wss://kick.example.com/yt/ws?target=%40cool%20streamer",
+            KickParser.BuildRelayUri("https://kick.example.com", "/yt/ws", "target", "@cool streamer").AbsoluteUri);
+        var msg = KickParser.ParseRelayMessage("{\"type\":\"chat\",\"user_id\":\"UCx\",\"username\":\"Viewer\",\"badges\":[\"broadcaster\"],\"content\":\"!join\"}", ChatPlatform.YouTube);
+        Assert.Equal(ChatPlatform.YouTube, msg.Chat.Platform);
+        Assert.Equal("YouTube:UCx", msg.Chat.VoterKey);
+        Assert.True(msg.Chat.IsBroadcaster);
+    }
+
+    [Fact]
     public void RejectsBadRelayUrlsAndNormalizesSlugs()
     {
         Assert.Null(KickParser.BuildRelayUri("", "abc"));

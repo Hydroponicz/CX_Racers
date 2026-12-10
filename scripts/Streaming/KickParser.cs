@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace CXRacers.Streaming;
 
-/// <summary>Parses messages from the CX Racers Kick relay (server/kick-relay).</summary>
+/// <summary>Parses messages from the CX Racers relay (server/kick-relay), which serves Kick and YouTube chat.</summary>
 public static class KickParser
 {
     private static readonly Regex EmoteTag = new(@"\[emote:\d+:([^\]]+)\]", RegexOptions.Compiled);
@@ -15,7 +15,9 @@ public static class KickParser
     /// </summary>
     public sealed record RelayMessage(string Type, string Text, ChatMessage Chat, bool Linked = false);
 
-    public static RelayMessage ParseRelayMessage(string json)
+    public static RelayMessage ParseRelayMessage(string json) => ParseRelayMessage(json, ChatPlatform.Kick);
+
+    public static RelayMessage ParseRelayMessage(string json, ChatPlatform platform)
     {
         try
         {
@@ -37,7 +39,7 @@ public static class KickParser
                             sub |= b == "subscriber" || b == "og";
                         }
                     }
-                    var chat = new ChatMessage(ChatPlatform.Kick, Str(root, "user_id"), Str(root, "username"),
+                    var chat = new ChatMessage(platform, Str(root, "user_id"), Str(root, "username"),
                         StripEmotes(Str(root, "content")), Str(root, "color"), mod, broadcaster, sub);
                     return new RelayMessage(type, "", chat);
                 case "status":
@@ -97,7 +99,10 @@ public static class KickParser
     /// Builds the relay's WebSocket address from what the user typed:
     /// "https://kick.example.com" -> "wss://kick.example.com/ws?channel=slug". Returns null if unusable.
     /// </summary>
-    public static Uri BuildRelayUri(string relayUrl, string slug)
+    public static Uri BuildRelayUri(string relayUrl, string slug) => BuildRelayUri(relayUrl, "/ws", "channel", slug);
+
+    /// <summary>Same, for any relay endpoint: path "/yt/ws", query "target=value".</summary>
+    public static Uri BuildRelayUri(string relayUrl, string path, string queryName, string queryValue)
     {
         string url = (relayUrl ?? "").Trim();
         if (url.Length == 0) return null;
@@ -114,8 +119,8 @@ public static class KickParser
         {
             Scheme = scheme,
             Port = parsed.IsDefaultPort ? -1 : parsed.Port,
-            Path = parsed.AbsolutePath.TrimEnd('/') + "/ws",
-            Query = "channel=" + Uri.EscapeDataString(slug),
+            Path = parsed.AbsolutePath.TrimEnd('/') + path,
+            Query = queryName + "=" + Uri.EscapeDataString(queryValue),
         };
         return builder.Uri;
     }
