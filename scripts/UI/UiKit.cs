@@ -68,7 +68,8 @@ public static class UiKit
 
     public static T FullRect<T>(T control) where T : Control
     {
-        control.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        // SetAnchorsPreset alone keeps the current (zero) size; the offsets must be reset too.
+        control.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         return control;
     }
 

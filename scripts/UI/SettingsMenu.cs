@@ -187,7 +187,7 @@ public partial class SettingsMenu : Control
     private void Check(GridContainer grid, string label, Func<bool> get, Action<bool> set)
     {
         grid.AddChild(UiKit.Label(label, 22));
-        var check = new CheckBox { ButtonPressed = get() };
+        var check = new CheckBox { ButtonPressed = get(), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         grid.AddChild(check);
         _apply.Add(() => set(check.ButtonPressed));
     }

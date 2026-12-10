@@ -11,7 +11,35 @@ public partial class Main : Node
     private Node _current;
     private string _lastTrackId = "";
 
-    public override void _Ready() => ShowMainMenu();
+    public override void _Ready()
+    {
+        // Developer options, passed after "--" on the command line, e.g.
+        //   godot -- --screen=settings --screenshot=/tmp/settings.png
+        // --screen: menu | settings | vote | race[:track_id]
+        // --screenshot: save the window after ~2 seconds and quit.
+        string screen = "menu", screenshot = "";
+        foreach (var arg in OS.GetCmdlineUserArgs())
+        {
+            if (arg.StartsWith("--screen=")) screen = arg["--screen=".Length..];
+            else if (arg.StartsWith("--screenshot=")) screenshot = arg["--screenshot=".Length..];
+        }
+
+        if (screen == "settings") ShowSettings();
+        else if (screen == "vote") ShowMapVote();
+        else if (screen.StartsWith("race")) StartRace(TrackLibrary.Get(screen.Contains(':') ? screen[(screen.IndexOf(':') + 1)..] : ""));
+        else ShowMainMenu();
+
+        if (screenshot.Length > 0) TakeScreenshotAndQuit(screenshot);
+    }
+
+    private async void TakeScreenshotAndQuit(string path)
+    {
+        await ToSignal(GetTree().CreateTimer(2.0, processAlways: true), SceneTreeTimer.SignalName.Timeout);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var err = GetViewport().GetTexture().GetImage().SavePng(path);
+        GD.Print($"Screenshot saved to {path}: {err}");
+        GetTree().Quit();
+    }
 
     private void Swap(Node next)
     {
