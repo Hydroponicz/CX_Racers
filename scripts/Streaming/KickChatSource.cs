@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,12 +17,14 @@ namespace CXRacers.Streaming;
 public sealed class KickChatSource : ChatSourceBase
 {
     private readonly string _slug;
-    private readonly string _relayUrl;
+    private readonly string[] _relayUrls;
+    private int _next; // which relay to try first; moves on when one can't be reached
 
-    public KickChatSource(string channel, string relayUrl)
+    /// <param name="relayUrls">Relays to try in order; the first one that answers is used.</param>
+    public KickChatSource(string channel, params string[] relayUrls)
     {
         _slug = KickParser.NormalizeSlug(channel);
-        _relayUrl = relayUrl ?? "";
+        _relayUrls = relayUrls ?? Array.Empty<string>();
     }
 
     public override ChatPlatform Platform => ChatPlatform.Kick;
@@ -30,12 +33,11 @@ public sealed class KickChatSource : ChatSourceBase
     {
         if (string.IsNullOrEmpty(_slug))
             throw new ChatConfigException("Enter your Kick channel name in Settings.");
-        var uri = KickParser.BuildRelayUri(_relayUrl, _slug)
-                  ?? throw new ChatConfigException("Enter a valid Kick relay URL in Settings (e.g. https://kick.example.com).");
+        var uris = _relayUrls.Select(u => KickParser.BuildRelayUri(u, _slug)).Where(u => u != null).ToArray();
+        if (uris.Length == 0)
+            throw new ChatConfigException("The Kick relay address in Settings isn't valid. Clear it to use the default.");
 
-        using var ws = new ClientWebSocket();
-        SetState(ConnectionState.Connecting, $"Connecting to Kick relay ({uri.Host})...");
-        await ConnectWithTimeoutAsync(ws, uri, ct).ConfigureAwait(false);
+        using var ws = await ConnectToAnyAsync(uris, ct).ConfigureAwait(false);
         SetState(ConnectionState.Connecting, $"Subscribing to {_slug}'s chat...");
 
         while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -57,5 +59,30 @@ public sealed class KickChatSource : ChatSourceBase
                     throw new InvalidOperationException(msg.Text.Length > 0 ? msg.Text : "The Kick relay refused the connection");
             }
         }
+    }
+
+    /// <summary>Tries each relay once, starting with the last one that worked.</summary>
+    private async Task<ClientWebSocket> ConnectToAnyAsync(Uri[] uris, CancellationToken ct)
+    {
+        Exception last = null;
+        for (int attempt = 0; attempt < uris.Length; attempt++)
+        {
+            int index = (_next + attempt) % uris.Length;
+            var ws = new ClientWebSocket();
+            try
+            {
+                SetState(ConnectionState.Connecting, $"Connecting to Kick relay ({uris[index].Host})...");
+                await ConnectWithTimeoutAsync(ws, uris[index], ct, seconds: 10).ConfigureAwait(false);
+                _next = index;
+                return ws;
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                ws.Dispose();
+                last = e;
+            }
+        }
+        throw new InvalidOperationException(
+            $"Couldn't reach the Kick relay ({last?.Message}). Check your internet connection; it retries automatically.", last);
     }
 }

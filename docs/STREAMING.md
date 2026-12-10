@@ -34,8 +34,9 @@ To try it all without going live, use **Settings → Test without a stream**: ty
 
 ## Kick
 
-- Needs: your channel name, plus the **relay URL** (once the public relay is running, it
-  becomes the default and streamers only enter their channel name).
+- Needs: only your channel name. The game connects to the official relay
+  (`kick.hydroponicz.wtf`, falling back to `cxracers-production.up.railway.app`).
+  **Relay (advanced)** in Settings is only for people running their own relay; leave it blank.
 - How: Kick's official API only delivers chat as **webhooks** to a public HTTPS server. The
   **Kick relay** (`server/kick-relay/`) is that server. One relay serves every streamer:
   1. The game opens `wss://<relay>/ws?channel=<name>`.

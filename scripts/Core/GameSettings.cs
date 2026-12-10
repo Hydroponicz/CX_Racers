@@ -28,9 +28,21 @@ public sealed class GameSettings
     // Kick
     public bool KickEnabled;
     public string KickChannel = "";
-    /// <summary>Address of the Kick relay (server/kick-relay). Everyone can share one relay.</summary>
-    public string KickRelayUrl = DefaultKickRelayUrl;
-    public const string DefaultKickRelayUrl = "";
+    /// <summary>
+    /// Optional custom Kick relay (server/kick-relay). Blank = the official CX Racers relays below,
+    /// so streamers only need to enter their channel name.
+    /// </summary>
+    public string KickRelayUrl = "";
+
+    /// <summary>Official relays, tried in order (custom domain first, Railway's own address as fallback).</summary>
+    public static readonly string[] DefaultKickRelayUrls =
+    {
+        "https://kick.hydroponicz.wtf",
+        "https://cxracers-production.up.railway.app",
+    };
+
+    public string[] KickRelayUrls =>
+        string.IsNullOrWhiteSpace(KickRelayUrl) ? DefaultKickRelayUrls : new[] { KickRelayUrl.Trim() };
 
     // YouTube
     public bool YouTubeEnabled;
@@ -63,7 +75,6 @@ public sealed class GameSettings
         s.KickEnabled = (bool)cfg.GetValue("kick", "enabled", s.KickEnabled);
         s.KickChannel = (string)cfg.GetValue("kick", "channel", s.KickChannel);
         s.KickRelayUrl = (string)cfg.GetValue("kick", "relay_url", s.KickRelayUrl);
-        if (string.IsNullOrWhiteSpace(s.KickRelayUrl)) s.KickRelayUrl = DefaultKickRelayUrl;
 
         s.YouTubeEnabled = (bool)cfg.GetValue("youtube", "enabled", s.YouTubeEnabled);
         s.YouTubeApiKey = (string)cfg.GetValue("youtube", "api_key", s.YouTubeApiKey);

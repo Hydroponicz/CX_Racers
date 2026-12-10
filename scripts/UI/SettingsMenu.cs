@@ -74,7 +74,7 @@ public partial class SettingsMenu : Control
         var kick = Grid(right);
         Check(kick, "Enabled", () => _s.KickEnabled, v => _s.KickEnabled = v);
         Text(kick, "Channel", () => _s.KickChannel, v => _s.KickChannel = v, "yourchannel");
-        Text(kick, "Relay URL", () => _s.KickRelayUrl, v => _s.KickRelayUrl = v.Trim(), "https://kick.example.com");
+        Text(kick, "Relay (advanced)", () => _s.KickRelayUrl, v => _s.KickRelayUrl = v.Trim(), "leave blank for the default");
         _kickStatus = Status(right);
 
         Section(right, "YouTube");

@@ -56,8 +56,10 @@ Optional variables: `MAX_CHANNELS` (default 900) and `RELEASE_AFTER_MS` (default
 
 ## 4. Game
 
-Settings → Kick: tick Enabled, enter the channel, and set **Relay URL** to `https://kick.yourdomain.com`.
-To ship it as the default for everyone, set `DefaultKickRelayUrl` in `scripts/Core/GameSettings.cs`.
+The game has the official relays built in (`DefaultKickRelayUrls` in `scripts/Core/GameSettings.cs`):
+`https://kick.hydroponicz.wtf` first, then `https://cxracers-production.up.railway.app` if the
+first can't be reached. Streamers only tick Enabled and enter their channel name.
+**Relay (advanced)** in Settings overrides this, for anyone running their own relay; leave it blank otherwise.
 
 ## Limits and safety
 
