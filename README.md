@@ -41,6 +41,14 @@ Items can be turned off in Settings → Race.
 Main menu → **track vote** (chat votes, streamer can override) → race (3-2-1-GO, laps, AI,
 boost pads, ramps, item boxes, chat chaos votes, viewer karts) → results → back to the track vote.
 
+### Auto mode (AFK)
+
+Main menu → **Auto mode** lets races run by themselves while you're away. Every seat is an AI or a
+viewer kart (`!join`), and a director camera cuts between the most exciting karts: viewers, the
+leader, close battles, crashes, big air. Now and then it cuts to a trackside camera. The loop
+(vote → race → results → vote) never waits for you. Chaos events that target the streamer are
+skipped. Press Esc → Quit, or Back on the track vote, to stop auto mode. Dev flag: `-- --auto`.
+
 ## Project layout
 
 ```

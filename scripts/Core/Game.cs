@@ -27,6 +27,12 @@ public partial class Game : Node
     /// <summary>Raised when a viewer joins (for HUD/menu announcements).</summary>
     public event Action<ViewerRacer> ViewerJoined;
 
+    /// <summary>
+    /// Auto mode (AFK): races loop by themselves with no human driver, chat drives every kart
+    /// that has a viewer, and a director camera follows the action. Not saved between runs.
+    /// </summary>
+    public bool AutoMode { get; set; }
+
     /// <summary>Viewer levels and unlocks, saved to user://viewers.json.</summary>
     public ProfileBook Profiles { get; private set; }
     /// <summary>A line for the on-screen chat feeds (BBCode): level-ups, !level replies.</summary>

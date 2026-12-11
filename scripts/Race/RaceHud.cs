@@ -36,6 +36,17 @@ public partial class RaceHud : CanvasLayer
     private ItemKind _shownItem = (ItemKind)(-1);
     private bool _shownSpinning;
     private int _shownUses;
+    private PanelContainer _autoPanel;
+    private Label _watching, _autoTicker;
+    private double _tickerTime;
+    private static readonly string[] Tips =
+    [
+        "Type !join to drive a kart in the next race",
+        "Driving? Type boost for a speed boost",
+        "!level shows your level  •  !top shows the leaderboard",
+        "Vote 1, 2 or 3 when a chaos vote pops up",
+        "Level up to unlock kart colours (!color) and racers (!racer)",
+    ];
 
     public override void _Ready()
     {
@@ -106,6 +117,7 @@ public partial class RaceHud : CanvasLayer
         _chatPanel.AddChild(_chat);
         root.AddChild(_chatPanel);
 
+        BuildAutoPanel(root);
         BuildVotePanel(root);
         BuildPausePanel(root);
         BuildResultsPanel(root);
@@ -124,6 +136,7 @@ public partial class RaceHud : CanvasLayer
 
     public override void _Process(double delta)
     {
+        UpdateTicker(delta);
         if (_flashTime > 0)
         {
             _flashTime -= delta;
@@ -245,6 +258,49 @@ public partial class RaceHud : CanvasLayer
         _chatLines.Enqueue(bbcode);
         while (_chatLines.Count > 12) _chatLines.Dequeue();
         _chat.Text = string.Join("\n", _chatLines);
+    }
+
+    // ---- auto mode ----
+
+    private void BuildAutoPanel(Control root)
+    {
+        _autoPanel = new PanelContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _autoPanel.AddThemeStyleboxOverride("panel", UiKit.PanelStyle(new Color(0, 0, 0, 0.55f)));
+        UiKit.Place(_autoPanel, Control.LayoutPreset.CenterBottom, new Vector2(-420, -130), new Vector2(840, 0));
+        var box = new VBoxContainer();
+        _watching = UiKit.Label("", 30, Colors.White, HorizontalAlignment.Center);
+        _autoTicker = UiKit.Label("", 22, new Color("ffd43b"), HorizontalAlignment.Center);
+        box.AddChild(_watching);
+        box.AddChild(_autoTicker);
+        _autoPanel.AddChild(box);
+        root.AddChild(_autoPanel);
+    }
+
+    /// <summary>Auto mode: show who the camera is on and rotate tips for chat.</summary>
+    public void SetAutoMode(bool on)
+    {
+        _autoPanel.Visible = on;
+        _tickerTime = 0;
+        _autoTicker.Text = "AUTO MODE  •  " + Tips[0];
+    }
+
+    public void SetWatching(Kart kart)
+    {
+        if (kart == null) return;
+        string who = kart.RacerName;
+        string tag = kart.Viewer != null ? $"  [{kart.Viewer.Platform}]" : "";
+        var p = Game.Instance.ProfileOf(kart.Viewer);
+        string level = p != null ? $"  Lv {p.Level}" : "";
+        _watching.Text = $"📺  {who}{tag}{level}";
+        _watching.AddThemeColorOverride("font_color", kart.Viewer != null ? StreamHub.PlatformColor(kart.Viewer.Platform).Lightened(0.3f) : Colors.White);
+    }
+
+    private void UpdateTicker(double delta)
+    {
+        if (!_autoPanel.Visible) return;
+        _tickerTime += delta;
+        int i = (int)(_tickerTime / 7) % Tips.Length;
+        _autoTicker.Text = "AUTO MODE  •  " + Tips[i];
     }
 
     // ---- chaos vote panel ----

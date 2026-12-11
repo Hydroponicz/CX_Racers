@@ -24,6 +24,7 @@ public partial class Main : Node
         // --screenshot-delay=6   seconds before the screenshot (default 2).
         // --screenshot-count=8 --screenshot-interval=1.5   several shots: name_0.png, name_1.png …
         // --autopilot            the AI drives your kart (for testing).
+        // --auto                 auto mode (AFK): no human driver, director camera, races loop.
         // --give=HypeRocket      give your kart this item at GO (see ItemKind).
         // --laps=1               race length for this run (not saved).
         string screen = "menu", screenshot = "";
@@ -43,6 +44,7 @@ public partial class Main : Node
                 GetTree().CreateTimer(at, processAlways: true).Timeout += () => StreamHub.Instance.InjectLocal(line);
             }
             else if (arg == "--autopilot") RaceManager.DevAutopilot = true;
+            else if (arg == "--auto") Game.Instance.AutoMode = true;
             else if (arg.StartsWith("--laps=")) Game.Instance.Settings.Laps = int.Parse(arg[7..]);
             else if (arg.StartsWith("--give=") && Enum.TryParse<Race.Items.ItemKind>(arg[7..], true, out var item)) RaceManager.DevGiveItem = item;
             else if (arg.StartsWith("--join="))
@@ -53,6 +55,7 @@ public partial class Main : Node
         if (screen == "settings") ShowSettings();
         else if (screen == "vote") ShowMapVote();
         else if (screen.StartsWith("race")) StartRace(TrackLibrary.Get(screen.Contains(':') ? screen[(screen.IndexOf(':') + 1)..] : ""));
+        else if (Game.Instance.AutoMode) StartAutoMode();
         else ShowMainMenu();
 
         if (screenshot.Length > 0) TakeScreenshotsAndQuit(screenshot, screenshotDelay, screenshotCount, screenshotInterval);
@@ -81,12 +84,22 @@ public partial class Main : Node
 
     private void ShowMainMenu()
     {
+        Game.Instance.AutoMode = false; // the streamer is back
         var menu = new MainMenu();
+        menu.AutoModePressed += StartAutoMode;
         menu.PlayPressed += ShowMapVote;
         menu.QuickRacePressed += () => StartRace(TrackLibrary.All[Game.Instance.Rng.Next(TrackLibrary.All.Count)]);
         menu.SettingsPressed += ShowSettings;
         menu.QuitPressed += () => GetTree().Quit();
         Swap(menu);
+    }
+
+    /// <summary>Races loop on their own: track vote → race → results → vote, with no human driver.</summary>
+    private void StartAutoMode()
+    {
+        Game.Instance.AutoMode = true;
+        StreamHub.Instance.Announce("🤖 Auto mode is on: races run by themselves and the camera follows the action. Type !join to drive a kart!");
+        ShowMapVote();
     }
 
     private void ShowSettings()

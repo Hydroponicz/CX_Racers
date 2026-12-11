@@ -55,6 +55,8 @@ public partial class MapVoteScreen : Control
             ? $"Type 1-{_options.Count} in chat to vote  •  type !join to drive a kart in the next race"
             : "No chat connected: press 1-" + _options.Count + " or click a track (connect chat in Settings)";
         column.AddChild(UiKit.Label(howTo, 26, new Color("ced4da"), HorizontalAlignment.Center));
+        if (Game.Instance.AutoMode)
+            column.AddChild(UiKit.Label("🤖 AUTO MODE: races run by themselves  •  Back stops auto mode", 24, new Color("69db7c"), HorizontalAlignment.Center));
         _timer = UiKit.Label("", 36, Colors.White, HorizontalAlignment.Center);
         column.AddChild(_timer);
 

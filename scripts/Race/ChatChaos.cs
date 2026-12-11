@@ -79,7 +79,9 @@ public partial class ChatChaos : Node
     private void StartVote()
     {
         var rng = Game.Instance.Rng;
-        _options = Events.OrderBy(_ => rng.Next()).Take(3).ToList();
+        // With nobody at the wheel, events aimed at the streamer make no sense.
+        var pool = _race.AutoMode ? Events.Where(e => !e.Name.Contains("streamer")) : Events;
+        _options = pool.OrderBy(_ => rng.Next()).Take(3).ToList();
         _vote = new VoteSession(_options.Select(o => o.Name), _settings.ChaosVoteSeconds);
         StreamHub.Instance.Announce(Announcements.ChaosVote(_vote.Options, _settings.ChaosVoteSeconds));
     }

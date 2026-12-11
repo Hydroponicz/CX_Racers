@@ -41,7 +41,13 @@ public partial class RaceManager : Node3D
 
     public TrackBuilder Track { get; private set; }
     public RaceHud Hud { get; private set; }
+    /// <summary>The streamer's kart. In auto mode, just the kart in the streamer's grid slot (AI or a viewer).</summary>
     public Kart Player { get; private set; }
+    /// <summary>Auto mode: no human driver; races run themselves and a director camera follows the action.</summary>
+    public bool AutoMode { get; private set; }
+    /// <summary>The kart the camera and HUD follow.</summary>
+    public Kart Focus => _director?.Focus ?? Player;
+    private RaceDirector _director;
     public IReadOnlyList<Kart> Karts => _karts;
     public bool IsRacing => _phase == Phase.Racing || _phase == Phase.PlayerFinished;
     public Kart Leader => _ordered.FirstOrDefault(k => !k.Finished);
@@ -91,8 +97,10 @@ public partial class RaceManager : Node3D
             if (!settings.ItemsEnabled) box.QueueFree();
         }
 
-        // Viewers who typed !join drive the AI karts; bots fill the rest.
-        var viewers = settings.ViewerJoinEnabled ? Game.Instance.TakeRacers(settings.AiCount) : new List<ViewerRacer>();
+        AutoMode = Game.Instance.AutoMode;
+        int total = settings.AiCount + 1;
+        // Viewers who typed !join drive the AI karts (in auto mode, the streamer's seat too); bots fill the rest.
+        var viewers = settings.ViewerJoinEnabled ? Game.Instance.TakeRacers(AutoMode ? total : settings.AiCount) : new List<ViewerRacer>();
         var bots = BotNames.OrderBy(_ => rng.Next()).ToList();
         // Roster racers fill the grid (the streamer's own pick excluded); generic bots top it up.
         var racers = settings.RosterOpponents
@@ -100,10 +108,9 @@ public partial class RaceManager : Node3D
             : new List<Roster.RacerDefinition>();
         var colors = KartColors.OrderBy(_ => rng.Next()).ToList();
 
-        int total = settings.AiCount + 1;
         for (int i = 0; i < total; i++)
         {
-            bool isPlayer = i == total - 1; // the player starts at the back of the grid
+            bool isPlayer = i == total - 1 && !AutoMode; // the player starts at the back of the grid
             var color = isPlayer ? new Color("ffd43b") : colors[i % colors.Count];
             var kart = Kart.Create(isPlayer ? settings.PlayerName : bots[i % bots.Count], color, isPlayer);
             if (isPlayer)
@@ -116,6 +123,7 @@ public partial class RaceManager : Node3D
             {
                 kart.Controller = new AiController(Track, new Random(rng.Next()));
                 _aiSkill[kart] = 0.9f + 0.1f * (float)rng.NextDouble();
+                if (i == total - 1) Player = kart; // auto mode: the streamer's slot
                 if (i < viewers.Count)
                 {
                     var profile = Game.Instance.ProfileOf(viewers[i]);
@@ -131,6 +139,12 @@ public partial class RaceManager : Node3D
             }
             kart.RespawnRequested += RespawnKart;
             kart.ItemUsed += UseItem;
+            kart.Landed += (k, impact) => { if (k == Focus && impact > 8f) _camera.AddShake(Mathf.Clamp(impact / 40f, 0.1f, 0.5f)); };
+            kart.TrickLanded += k =>
+            {
+                _director?.Notify(k, 2f);
+                if (k == Focus) Hud.Flash(AutoMode ? $"TRICK! {k.RacerName}" : "TRICK!", new Color("ffd43b"), 0.8);
+            };
             AddChild(kart);
             PlaceOnGrid(kart, i);
             _karts.Add(kart);
@@ -139,8 +153,14 @@ public partial class RaceManager : Node3D
 
         _camera = new ChaseCamera { Target = Player, Current = true };
         AddChild(_camera);
-        Player.Landed += (_, impact) => { if (impact > 8f) _camera.AddShake(Mathf.Clamp(impact / 40f, 0.1f, 0.5f)); };
-        Player.TrickLanded += _ => Hud.Flash("TRICK!", new Color("ffd43b"), 0.8);
+        if (AutoMode)
+        {
+            _director = new RaceDirector { Name = "Director" };
+            AddChild(_director);
+            _director.Setup(this, _camera);
+            _director.Cut(_karts.FirstOrDefault(k => k.Viewer != null) ?? _karts[0], allowTrackside: false); // pole sitter or a viewer
+            _director.FocusChanged += k => Hud?.SetWatching(k);
+        }
 
         Hud = new RaceHud();
         AddChild(Hud);
@@ -150,6 +170,11 @@ public partial class RaceManager : Node3D
         Hud.QuitPressed += () => { SetPaused(false); QuitRequested?.Invoke(); };
         Hud.ContinuePressed += Continue;
         Hud.Flash(_definition.Name, Colors.White, 3);
+        if (AutoMode)
+        {
+            Hud.SetAutoMode(true);
+            Hud.SetWatching(Focus);
+        }
 
         var chaos = new ChatChaos { Name = "ChatChaos" };
         chaos.Setup(this);
@@ -191,8 +216,8 @@ public partial class RaceManager : Node3D
 
     public override void _Process(double delta)
     {
-        Hud.SetRaceInfo(Player, _laps, _karts.Count, _raceTime);
-        Hud.SetItem(Player);
+        Hud.SetRaceInfo(Focus, _laps, _karts.Count, _raceTime);
+        Hud.SetItem(Focus);
         Hud.SetStandings(_ordered);
     }
 
@@ -291,8 +316,10 @@ public partial class RaceManager : Node3D
         foreach (var k in _karts)
         {
             if (k.IsPlayer) { k.SpeedMultiplier = _playerModTimer > 0 ? _speedMods.GetValueOrDefault(k, 1f) : 1f; continue; }
-            float gap = (Player.Progress - k.Progress) / 150f;
-            float band = _phase == Phase.Racing ? Mathf.Clamp(gap * 0.1f, -0.08f, 0.1f) : 0f;
+            // Auto mode: keep the pack together around the leader instead, for close racing.
+            float anchor = AutoMode ? (_ordered.FirstOrDefault()?.Progress ?? k.Progress) - 20f : Player.Progress;
+            float gap = (anchor - k.Progress) / 150f;
+            float band = _phase == Phase.Racing ? Mathf.Clamp(gap * 0.1f, AutoMode ? -0.04f : -0.08f, 0.1f) : 0f;
             float chaos = _aiModTimer > 0 ? _speedMods.GetValueOrDefault(k, 1f) : 1f;
             k.SpeedMultiplier = _aiSkill[k] * (1f + band) * chaos;
         }
@@ -313,6 +340,18 @@ public partial class RaceManager : Node3D
         k.Finished = true;
         k.FinishTime = _raceTime;
         _finishCount++;
+        if (AutoMode)
+        {
+            // No streamer to wait for: the winner starts the clock for everyone else.
+            if (_finishCount == 1)
+            {
+                Hud.Flash($"🏁 {k.RacerName} WINS!", new Color("ffd43b"), 4);
+                Sfx.Play(this, "finish", -3f);
+                _director?.Cut(k, allowTrackside: false);
+                SetPhase(Phase.PlayerFinished);
+            }
+            return;
+        }
         if (!k.IsPlayer) return;
 
         Hud.Flash($"FINISHED {UiKit.Ordinal(_finishCount)}!", new Color("ffd43b"), 5);
@@ -366,7 +405,7 @@ public partial class RaceManager : Node3D
         var frame = Track.GetFrame(offset, 0, 0.6f);
         var fwd = -frame.Basis.Z;
         k.Respawn(new Transform3D(Basis.LookingAt(new Vector3(fwd.X, 0, fwd.Z).Normalized(), Vector3.Up), frame.Origin));
-        if (k == Player) _camera.Snap();
+        if (k == Focus) _camera.Snap();
     }
 
     // ---- chat: viewers driving a kart type "boost" for a speed boost, with a cooldown ----
@@ -383,6 +422,7 @@ public partial class RaceManager : Node3D
         kart.UsedViewerBoost = true;
         kart.ViewerBoostReadyAt = _raceTime + cooldown;
         kart.Boost(1.5f);
+        _director?.Notify(kart, 3f);
         Hud.AddChatLine($"[color=#ff922b]🔥 {UiKit.EscapeBbcode(kart.Viewer.Name)} boosted![/color]");
     }
 
@@ -397,7 +437,8 @@ public partial class RaceManager : Node3D
     private void UseItem(Kart kart, ItemKind item)
     {
         if (!IsRacing) return;
-        float vol = kart.IsPlayer ? -2f : -10f;
+        _director?.Notify(kart, 2.5f);
+        float vol = kart.IsPlayer || kart == Focus ? -2f : -10f;
         switch (item)
         {
             case ItemKind.Nitro:
@@ -484,7 +525,8 @@ public partial class RaceManager : Node3D
     /// <summary>Shake the camera when something blows up near the player.</summary>
     public void OnExplosion(Vector3 at)
     {
-        float d = Player.GlobalPosition.DistanceTo(at);
+        foreach (var k in _karts) if (k.GlobalPosition.DistanceTo(at) < 6f) _director?.Notify(k, 4f);
+        float d = Focus.GlobalPosition.DistanceTo(at);
         if (d < 40f) _camera.AddShake(Mathf.Clamp(1f - d / 40f, 0f, 1f) * 0.7f);
     }
 

@@ -23,6 +23,13 @@ plain text**, so don't share that file or show it on stream.
 | `!color red` (or `!color #ff8800`) | Lv 2+ | Your kart's paint colour, kept between streams. |
 | `!racer` / `!racer ice poseidon` | Lv 8+ to pick | Lists the roster; from Lv 8, drive as that racer (their kart, stats and signature item, your name). |
 
+## Auto mode (AFK)
+
+Pick **Auto mode** on the main menu and the game runs itself: track votes close on their timer,
+races start, the director camera follows the action (viewer karts get priority) and results roll
+straight into the next vote. The bot announces it once, so chat knows to `!join`. A bar at the
+bottom of the screen shows who's on camera and rotates tips about the chat commands.
+
 ## Viewer levels
 
 Every viewer has a level that carries over between streams (saved in `viewers.json` in the game's
