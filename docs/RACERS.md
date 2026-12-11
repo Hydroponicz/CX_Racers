@@ -49,7 +49,7 @@ comes in grey. `.fbx` keeps textures more reliably than `.obj` if you have both.
 
 ## Real people
 
-The roster includes real streamers (Ice Poseidon, OnlyUseMeBlade, Ac7ionMan) because the game is
+The roster includes real streamers (Ice Poseidon, OnlyUseMeBlade, Ac7ionMan, xQc, Trainwreckstv and the other "Guest streamer" entries) because the game is
 made for that community. Using a real person's name or likeness in a game you sell or publish
 needs their permission (right of publicity). Get a yes from each streamer before a public
 release; until then you can set `"enabled": false` on anyone who hasn't agreed. A short written
