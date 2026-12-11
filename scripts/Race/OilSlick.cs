@@ -8,6 +8,8 @@ public partial class OilSlick : Area3D
     private double _life = 40;
     private Kart _dropper;
     private double _grace;
+    private Sprite3D _emote;
+    private double _age;
 
     /// <param name="dropper">A kart that dropped it is safe from its own slick for a moment.</param>
     public static OilSlick Create(Transform3D at, double life = 40, Kart dropper = null, string emote = null, Color? tint = null)
@@ -23,7 +25,19 @@ public partial class OilSlick : Area3D
             },
             Position = new Vector3(0, 0.04f, 0),
         });
-        if (emote != null)
+        if (emote != null && Emotes.Random() is { } picture)
+        {
+            // An emote image floating over the puddle, about 1.8 m tall whatever its pixel size.
+            slick._emote = new Sprite3D
+            {
+                Texture = picture, PixelSize = 1.8f / Mathf.Max(picture.GetHeight(), 1),
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Shaded = false,
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.Linear,
+                Position = new Vector3(0, 1.4f, 0),
+            };
+            slick.AddChild(slick._emote);
+        }
+        else if (emote != null)
         {
             slick.AddChild(new Label3D
             {
@@ -40,6 +54,9 @@ public partial class OilSlick : Area3D
     public override void _PhysicsProcess(double delta)
     {
         _life -= delta;
+        _age += delta;
+        if (_emote != null) // gentle bob so it reads as a live emote
+            _emote.Position = new Vector3(0, 1.4f + 0.15f * Mathf.Sin((float)_age * 3f), 0);
         _grace -= delta;
         if (_life <= 0) QueueFree();
     }

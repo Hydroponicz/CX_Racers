@@ -32,7 +32,7 @@ Drive through the floating **?** boxes to spin for an item. Karts near the back 
 | Donation Train | Long boost; you can't be hit, and you knock karts aside |
 | Ad Break | Everyone else slows down while "the ad plays" |
 | Sub Bomb | Lobbed about 30 m ahead; explodes where it lands |
-| Emote Spam | Three slippery GG/LOL puddles to drop behind you |
+| Emote Spam | Three slippery puddles with a random emote floating over each (images in `art/emotes/`) |
 
 Items can be turned off in Settings → Race.
 

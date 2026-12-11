@@ -17,7 +17,7 @@ public enum ItemKind
     DonationTrain,  // long boost, can't be hit, bumps karts aside
     AdBreak,        // everyone else slows down while "the ad plays"
     SubBomb,        // lobbed forward, explodes where it lands
-    EmoteSpam,      // drops three GG puddles behind you
+    EmoteSpam,      // drops three emote puddles behind you (images from art/emotes/)
 }
 
 /// <summary>One item's look and how likely each place is to roll it. Godot-free so it can be unit tested.</summary>
