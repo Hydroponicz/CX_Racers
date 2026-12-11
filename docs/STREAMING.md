@@ -18,6 +18,37 @@ plain text**, so don't share that file or show it on stream.
 | `1`, `2`, `3` | During a chaos vote in a race | Vote for a chaos event (oil spill, turbo for everyone, moon gravity, anchor the streamer, ...) |
 | `!join` | Any time | Queue up to drive one of the AI karts. Your name shows over the kart. Seats rotate each race. |
 | `boost` (also `!boost`, `Boost!`) | During a race you're driving in | Speed boost for your kart. Then wait for the cooldown (Settings → Viewer boost every, default 20 s; 0 = once per race). Messages during the cooldown are ignored. |
+| `!level` (also `!lvl`, `!rank`, `!xp`) | Any time | Your level, XP, record and next unlock. The bot answers in chat (at most once per 30 s per viewer). |
+| `!top` | Any time | The top 5 viewers by XP (once a minute). |
+| `!color red` (or `!color #ff8800`) | Lv 2+ | Your kart's paint colour, kept between streams. |
+| `!racer` / `!racer ice poseidon` | Lv 8+ to pick | Lists the roster; from Lv 8, drive as that racer (their kart, stats and signature item, your name). |
+
+## Viewer levels
+
+Every viewer has a level that carries over between streams (saved in `viewers.json` in the game's
+user data folder, next to `settings.cfg`). XP comes from:
+
+| Doing | XP |
+|---|---|
+| Chatting | 2 (at most once a minute) |
+| Voting for a track / in a chaos vote | 5 / 3 (once per vote) |
+| Racing in a kart | 15, plus 4 per kart beaten, +20 for a podium, +40 for a win |
+
+Levels need 60, 180, 360, 600 … XP (30 × L × (L − 1)). Unlocks:
+
+| Level | Unlock |
+|---|---|
+| 2 | `!color` kart paint |
+| 3 | Level shown on your name tag |
+| 4 | Start every race holding a Nitro |
+| 6 | `boost` recharges 25% faster |
+| 8 | `!racer`: drive as a roster racer |
+| 10 | Gold name tag |
+| 12 | Start every race holding a Mod Shield |
+
+Titles: Rookie, Regular (Lv 5), Veteran (10), Pro (15), Legend (20). Level-ups are announced on
+screen and, with the Kick bot connected, in chat. The XP each driver earned shows on the results
+screen. Tuning lives in `scripts/Progression/ViewerProfiles.cs`.
 
 The streamer can press number keys on the vote screen to vote, click a track card to pick it
 outright, end the vote early, or add 15 s.

@@ -35,6 +35,9 @@ public static class Sfx
         AudioServer.SetBusVolumeDb(idx, Mathf.LinearToDb(Mathf.Clamp(percent / 100f, 0.001f, 1f)));
     }
 
+    /// <summary>Drops cached streams (call on shutdown so nothing outlives the engine).</summary>
+    public static void ClearCache() => Cache.Clear();
+
     public static AudioStream Get(string name)
     {
         if (Cache.TryGetValue(name, out var cached)) return cached;

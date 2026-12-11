@@ -2,7 +2,7 @@ using Godot;
 
 namespace CXRacers.Tracks;
 
-public enum SceneryKind { Trees, Rocks, Buildings }
+public enum SceneryKind { Trees, Rocks, Buildings, Studio }
 
 /// <summary>
 /// Data for one track. Placeholder tracks are generated from <see cref="Points"/>;

@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using CXRacers.Core;
 using CXRacers.Streaming;
@@ -42,6 +43,8 @@ public partial class SettingsMenu : Control
         Text(race, "Your name", () => _s.PlayerName, v => _s.PlayerName = v);
         Number(race, "Laps", 1, 20, () => _s.Laps, v => _s.Laps = v);
         Number(race, "AI / viewer karts", 0, 11, () => _s.AiCount, v => _s.AiCount = v);
+        RacerPicker(race);
+        Check(race, "Roster racers as opponents", () => _s.RosterOpponents, v => _s.RosterOpponents = v);
         Check(race, "Items & item boxes", () => _s.ItemsEnabled, v => _s.ItemsEnabled = v);
         Number(race, "Sound volume (%)", 0, 100, () => _s.SfxVolume, v => _s.SfxVolume = v);
 
@@ -203,6 +206,19 @@ public partial class SettingsMenu : Control
         var spin = new SpinBox { MinValue = min, MaxValue = max, Step = 1, Value = get(), CustomMinimumSize = new Vector2(160, 0) };
         grid.AddChild(spin);
         _apply.Add(() => set((int)spin.Value));
+    }
+
+    private void RacerPicker(GridContainer grid)
+    {
+        grid.AddChild(UiKit.Label("Your racer", 22));
+        var pick = new OptionButton { CustomMinimumSize = new Vector2(380, 0) };
+        pick.AddItem("My own kart");
+        var racers = Game.Instance.EnabledRacers.ToList();
+        foreach (var r in racers) pick.AddItem(r.Name);
+        int current = racers.FindIndex(r => r.Id == _s.PlayerRacer);
+        pick.Selected = current + 1;
+        grid.AddChild(pick);
+        _apply.Add(() => _s.PlayerRacer = pick.Selected <= 0 ? "" : racers[pick.Selected - 1].Id);
     }
 
     private void Check(GridContainer grid, string label, Func<bool> get, Action<bool> set)

@@ -20,6 +20,7 @@ public static class SfxSynth
         ["boost"] = false, ["rocket"] = false, ["explosion"] = false, ["spin"] = false,
         ["shield"] = false, ["shield_break"] = false, ["oil"] = false, ["hammer"] = false,
         ["lag"] = false, ["donation"] = false, ["jump"] = false, ["land"] = false, ["trick"] = false,
+        ["ad_break"] = false, ["throw"] = false, ["emote"] = false,
         ["count"] = false, ["go"] = false, ["finish"] = false, ["level_up"] = false, ["click"] = false,
     };
 
@@ -50,6 +51,9 @@ public static class SfxSynth
         "jump" => Slide(220, 660, 0.22f, Square, 0.3f),
         "land" => Thud(0.18f, 90, 0.7f),
         "trick" => Arpeggio([1047, 1319, 1568, 2093], 0.045f, Triangle, 0.4f, tail: 0.1f),
+        "ad_break" => Arpeggio([523, 659, 784, 659, 523], 0.12f, Sine, 0.45f, tail: 0.3f), // a cheesy jingle
+        "throw" => Slide(300, 900, 0.25f, Triangle, 0.4f),
+        "emote" => Arpeggio([880, 660], 0.06f, Square, 0.25f),
         "count" => Tone(660, 0.25f, Square, 0.35f),
         "go" => Tone(1320, 0.5f, Square, 0.35f),
         "finish" => Arpeggio([523, 659, 784, 1047, 784, 1047], 0.11f, Square, 0.32f, tail: 0.4f),

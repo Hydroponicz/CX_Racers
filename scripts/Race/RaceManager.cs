@@ -94,6 +94,10 @@ public partial class RaceManager : Node3D
         // Viewers who typed !join drive the AI karts; bots fill the rest.
         var viewers = settings.ViewerJoinEnabled ? Game.Instance.TakeRacers(settings.AiCount) : new List<ViewerRacer>();
         var bots = BotNames.OrderBy(_ => rng.Next()).ToList();
+        // Roster racers fill the grid (the streamer's own pick excluded); generic bots top it up.
+        var racers = settings.RosterOpponents
+            ? Game.Instance.EnabledRacers.Where(r => r.Id != settings.PlayerRacer).OrderBy(_ => rng.Next()).ToList()
+            : new List<Roster.RacerDefinition>();
         var colors = KartColors.OrderBy(_ => rng.Next()).ToList();
 
         int total = settings.AiCount + 1;
@@ -104,6 +108,7 @@ public partial class RaceManager : Node3D
             var kart = Kart.Create(isPlayer ? settings.PlayerName : bots[i % bots.Count], color, isPlayer);
             if (isPlayer)
             {
+                kart.ApplyRacer(Roster.RacerRoster.Find(Game.Instance.EnabledRacers, settings.PlayerRacer), keepName: true);
                 kart.Controller = DevAutopilot ? new AiController(Track, new Random(1)) : new PlayerController();
                 Player = kart;
             }
@@ -111,7 +116,18 @@ public partial class RaceManager : Node3D
             {
                 kart.Controller = new AiController(Track, new Random(rng.Next()));
                 _aiSkill[kart] = 0.9f + 0.1f * (float)rng.NextDouble();
-                if (i < viewers.Count) kart.SetViewer(viewers[i]);
+                if (i < viewers.Count)
+                {
+                    var profile = Game.Instance.ProfileOf(viewers[i]);
+                    if (profile != null && Progression.Levels.Has(profile.Level, Progression.Perk.PickRacer))
+                        kart.ApplyRacer(Roster.RacerRoster.Find(Game.Instance.EnabledRacers, profile.Racer), keepName: true);
+                    kart.SetViewer(viewers[i]);
+                    kart.ApplyProfile(profile);
+                }
+                else if (i - viewers.Count < racers.Count)
+                {
+                    kart.ApplyRacer(racers[i - viewers.Count]);
+                }
             }
             kart.RespawnRequested += RespawnKart;
             kart.ItemUsed += UseItem;
@@ -201,8 +217,20 @@ public partial class RaceManager : Node3D
         }
     }
 
+    private void GiveStartingItems()
+    {
+        foreach (var k in _karts.Where(k => k.Viewer != null))
+        {
+            var p = Game.Instance.ProfileOf(k.Viewer);
+            if (p == null) continue;
+            if (Progression.Levels.Has(p.Level, Progression.Perk.StartShield)) k.GiveItem(ItemKind.ModShield);
+            else if (Progression.Levels.Has(p.Level, Progression.Perk.StartNitro)) k.GiveItem(ItemKind.Nitro);
+        }
+    }
+
     private void UpdateCountdown()
     {
+        var settings = Game.Instance.Settings;
         const double length = 3.5;
         double left = length - _phaseTime;
         string text = left > 3 ? "" : left > 2 ? "3" : left > 1 ? "2" : left > 0 ? "1" : "GO!";
@@ -213,6 +241,7 @@ public partial class RaceManager : Node3D
         foreach (var k in _karts) k.ControlsEnabled = true;
         SetPhase(Phase.Racing);
         if (DevGiveItem != ItemKind.None) Player.TryGiveItemRoll(DevGiveItem);
+        if (settings.ItemsEnabled) GiveStartingItems();
         var drivers = _karts.Where(k => k.Viewer != null).Select(k => k.RacerName).ToList();
         if (drivers.Count > 0)
             StreamHub.Instance.Announce(Announcements.RaceStart(drivers, Game.Instance.Settings.ViewerBoostCooldown));
@@ -295,12 +324,26 @@ public partial class RaceManager : Node3D
     private void ShowResults()
     {
         _results = _ordered.Select((k, i) => new RaceResult(
-            i + 1, k.RacerName, k.IsPlayer, k.Finished ? k.FinishTime : null, k.Viewer?.Platform)).ToList();
+            i + 1, k.RacerName, k.IsPlayer, k.Finished ? k.FinishTime : null, k.Viewer?.Platform)
+            { Note = AwardRaceXp(k, i + 1) }).ToList();
+        Game.Instance.SaveProfiles();
         foreach (var k in _karts) k.ControlsEnabled = false;
         Hud.ShowResults(_results);
         SetPhase(Phase.Results);
         StreamHub.Instance.Announce(Announcements.RaceResults(
             _results.Select(r => (r.Place, r.Name, r.IsPlayer, r.Time)).ToList()));
+    }
+
+    /// <summary>XP for a viewer's kart; returns the note for the results table.</summary>
+    private string AwardRaceXp(Kart k, int place)
+    {
+        if (k.Viewer == null) return "";
+        var book = Game.Instance.Profiles;
+        int before = book.Find(k.Viewer.VoterKey)?.Xp ?? 0;
+        var up = book.OnRaceResult(k.Viewer.VoterKey, k.Viewer.Name, k.Viewer.Platform.ToString(), place, _karts.Count, k.Finished, DateTime.UtcNow);
+        var p = book.Find(k.Viewer.VoterKey);
+        Game.Instance.Celebrate(up);
+        return $"+{p.Xp - before} XP" + (up != null ? $"  ⬆ Lv {up.To}" : $"  Lv {p.Level}");
     }
 
     private void Continue()
@@ -334,6 +377,8 @@ public partial class RaceManager : Node3D
         var kart = _karts.FirstOrDefault(k => k.Viewer != null && k.Viewer.VoterKey == msg.VoterKey);
         if (kart == null || kart.Finished || _raceTime < kart.ViewerBoostReadyAt) return; // still cooling down: ignore quietly
         int cooldown = Game.Instance.Settings.ViewerBoostCooldown;
+        var profile = Game.Instance.ProfileOf(kart.Viewer);
+        if (profile != null && Progression.Levels.Has(profile.Level, Progression.Perk.FasterBoost)) cooldown = (int)Math.Ceiling(cooldown * 0.75);
         if (cooldown == 0 && kart.UsedViewerBoost) return; // 0 = once per race
         kart.UsedViewerBoost = true;
         kart.ViewerBoostReadyAt = _raceTime + cooldown;
@@ -346,7 +391,7 @@ public partial class RaceManager : Node3D
     private void OnItemBox(ItemBox box, Kart kart)
     {
         if (!IsRacing || kart.Finished) return;
-        kart.TryGiveItemRoll(ItemCatalog.Roll(kart.Place, _karts.Count, Game.Instance.Rng));
+        kart.TryGiveItemRoll(ItemCatalog.Roll(kart.Place, _karts.Count, Game.Instance.Rng, kart.Signature));
     }
 
     private void UseItem(Kart kart, ItemKind item)
@@ -400,6 +445,29 @@ public partial class RaceManager : Node3D
                 Sfx.Play(this, "lag", -2f);
                 if (victims.Contains(Player)) Hud.Flash($"LAG SPIKE from {kart.RacerName}!", new Color("fab005"), 2);
                 else if (kart.IsPlayer) Hud.Flash("LAG SPIKE!", new Color("fab005"), 1.5);
+                break;
+            }
+
+            case ItemKind.AdBreak:
+            {
+                foreach (var v in _karts.Where(k => k != kart && !k.Finished)) v.LagOut(3f, 0.75f);
+                Sfx.Play(this, "ad_break", -4f);
+                Hud.ShowAdBreak(kart.IsPlayer ? null : kart.RacerName);
+                break;
+            }
+
+            case ItemKind.SubBomb:
+                AddChild(Projectile.Fire(Projectile.Type.Bomb, kart, null, Track, _karts));
+                break;
+
+            case ItemKind.EmoteSpam:
+            {
+                string[] emotes = ["GG", "LOL", "W", "EZ", "OMG"];
+                var behind = kart.GlobalTransform.Translated(kart.GlobalBasis.Z * 3.2f);
+                var floor = Track.GetFrame(Track.GetClosestOffset(behind.Origin));
+                var at = new Transform3D(floor.Basis, new Vector3(behind.Origin.X, behind.Origin.Y - 0.3f, behind.Origin.Z));
+                AddChild(OilSlick.Create(at, 25, kart, emotes[Game.Instance.Rng.Next(emotes.Length)], new Color("12b886")));
+                Sfx.PlayAt(kart, "emote", kart.GlobalPosition, vol);
                 break;
             }
 

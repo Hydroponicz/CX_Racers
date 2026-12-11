@@ -103,6 +103,7 @@ public partial class ChatChaos : Node
     {
         if (_vote is not { IsOpen: true }) return;
         int choice = ChatCommands.ParseVote(msg.Text, _vote.Options.Count);
-        if (choice > 0) _vote.Submit(msg.VoterKey, choice - 1);
+        if (choice > 0 && _vote.Submit(msg.VoterKey, choice - 1))
+            Game.Instance.AwardVote(_vote, msg, Progression.XpRules.ChaosVote);
     }
 }

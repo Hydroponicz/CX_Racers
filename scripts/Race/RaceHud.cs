@@ -112,12 +112,14 @@ public partial class RaceHud : CanvasLayer
 
         StreamHub.Instance.ChatReceived += OnChat;
         Game.Instance.ViewerJoined += OnViewerJoined;
+        Game.Instance.Notice += AddChatLine;
     }
 
     public override void _ExitTree()
     {
         if (StreamHub.Instance != null) StreamHub.Instance.ChatReceived -= OnChat;
         if (Game.Instance != null) Game.Instance.ViewerJoined -= OnViewerJoined;
+        if (Game.Instance != null) Game.Instance.Notice -= AddChatLine;
     }
 
     public override void _Process(double delta)
@@ -179,6 +181,25 @@ public partial class RaceHud : CanvasLayer
             _itemPanel.Scale = Vector2.One * 1.25f;
             CreateTween().TweenProperty(_itemPanel, "scale", Vector2.One, 0.25).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
         }
+    }
+
+    /// <summary>A mock ad break over the race view for a few seconds.</summary>
+    public void ShowAdBreak(string byName)
+    {
+        var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var style = UiKit.PanelStyle(new Color("fd7e14"));
+        style.SetCornerRadiusAll(14);
+        panel.AddThemeStyleboxOverride("panel", style);
+        UiKit.Place(panel, Control.LayoutPreset.CenterTop, new Vector2(-330, 120), new Vector2(660, 0));
+        var box = new VBoxContainer();
+        box.AddChild(UiKit.Label("📺  AD BREAK", 46, Colors.White, HorizontalAlignment.Center));
+        box.AddChild(UiKit.Label(byName == null ? "Everyone else is watching an ad. Go go go!" : $"Brought to you by {byName}. Racing resumes shortly…", 22, Colors.White, HorizontalAlignment.Center));
+        panel.AddChild(box);
+        GetChild(0).AddChild(panel);
+        var tween = panel.CreateTween();
+        tween.TweenInterval(2.6);
+        tween.TweenProperty(panel, "modulate:a", 0f, 0.4);
+        tween.TweenCallback(Callable.From(panel.QueueFree));
     }
 
     public void SetStandings(IReadOnlyList<Kart> ordered)
@@ -254,7 +275,7 @@ public partial class RaceHud : CanvasLayer
 
     public void ShowVote(VoteSession vote, string title)
     {
-        _votePanel.Visible = vote != null;
+        _votePanel.Visible = vote != null && !_resultsPanel.Visible;
         if (vote == null) return;
         _voteTitle.Text = title;
         _voteTimer.Text = vote.IsOpen
@@ -320,7 +341,12 @@ public partial class RaceHud : CanvasLayer
             string time = r.Time is { } t ? UiKit.FormatTime(t) : "DNF";
             string tag = r.Platform is { } p ? $"  [{p}]" : "";
             var color = r.IsPlayer ? UiKit.Accent : r.Platform is { } pl ? StreamHub.PlatformColor(pl).Lightened(0.3f) : Colors.White;
-            _resultsList.AddChild(UiKit.Label($"{UiKit.Ordinal(r.Place),-5} {r.Name}{tag}   {time}", 28, color));
+            var row = new HBoxContainer();
+            var main = UiKit.Label($"{UiKit.Ordinal(r.Place),-5} {r.Name}{tag}   {time}", 28, color);
+            main.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            row.AddChild(main);
+            if (r.Note.Length > 0) row.AddChild(UiKit.Label(r.Note, 22, r.Note.Contains('⬆') ? new Color("69db7c") : new Color("a5d8ff"), HorizontalAlignment.Right));
+            _resultsList.AddChild(row);
         }
         _resultsPanel.Visible = true;
         _votePanel.Visible = false;

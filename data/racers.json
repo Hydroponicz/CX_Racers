@@ -1,0 +1,29 @@
+{
+  // The racers in CX Racers. Add, edit or remove entries freely; no code changes needed.
+  //
+  //   id             file-name-safe id; the model slot is art/racers/<id>.glb (or .tscn)
+  //   name           shown on the name tag, standings and in chat
+  //   color          kart paint (hex)
+  //   speed / acceleration / handling   small nudges from -2 to +2
+  //   signatureItem  turns up more often for this racer: Nitro, TripleNitro, OilDrop, HypeRocket,
+  //                  ModShield, BanHammer, LagSpike, DonationTrain, AdBreak, SubBomb, EmoteSpam
+  //   enabled        false hides a racer (e.g. until you have their OK or their model is ready)
+  //
+  // Real streamers: before you sell or publicly release the game with a real person's name or
+  // likeness, get their permission. See docs/RACERS.md.
+  "racers": [
+    { "id": "ice_poseidon",   "name": "Ice Poseidon",   "tagline": "Guest streamer", "color": "4dabf7", "speed": 1,  "acceleration": 0,  "handling": -1, "signatureItem": "DonationTrain" },
+    { "id": "onlyusemeblade", "name": "OnlyUseMeBlade", "tagline": "Guest streamer", "color": "e03131", "speed": 0,  "acceleration": 1,  "handling": 0,  "signatureItem": "BanHammer" },
+    { "id": "ac7ionman",      "name": "Ac7ionMan",      "tagline": "Guest streamer", "color": "53fc18", "speed": -1, "acceleration": 1,  "handling": 1,  "signatureItem": "HypeRocket" },
+
+    { "id": "buffer_betty",   "name": "Buffer Betty",   "tagline": "Her stream never drops. Her rivals do.", "color": "fab005", "speed": 0,  "acceleration": 0,  "handling": 1,  "signatureItem": "LagSpike" },
+    { "id": "mod_squad_max",  "name": "Mod Squad Max",  "tagline": "Keeps chat clean and the racing line cleaner.", "color": "1c7ed6", "speed": 0, "acceleration": -1, "handling": 2, "signatureItem": "ModShield" },
+    { "id": "pog_pilot",      "name": "Pog Pilot",      "tagline": "Every lap is a highlight reel.", "color": "ae3ec9", "speed": 1, "acceleration": 1, "handling": -2, "signatureItem": "EmoteSpam" },
+    { "id": "sub_sonic",      "name": "Sub Sonic",      "tagline": "Gifted subs, gifted speed.", "color": "0ca678", "speed": 2, "acceleration": -1, "handling": -1, "signatureItem": "SubBomb" },
+    { "id": "clip_queen",     "name": "Clip Queen",     "tagline": "If it's not clipped, it didn't happen.", "color": "f06595", "speed": 0, "acceleration": 1, "handling": 0, "signatureItem": "TripleNitro" },
+    { "id": "raid_boss",      "name": "Raid Boss",      "tagline": "Brings ten thousand friends to every race.", "color": "f76707", "speed": 1, "acceleration": 0, "handling": -1, "signatureItem": "AdBreak" },
+    { "id": "afk_andy",       "name": "AFK Andy",       "tagline": "Be right back. Already lapped you.", "color": "868e96", "speed": -1, "acceleration": 0, "handling": 1, "signatureItem": "OilDrop" },
+    { "id": "ping_pong",      "name": "Ping Pong",      "tagline": "999 ms and still on the podium.", "color": "15aabf", "speed": 0, "acceleration": 2, "handling": -1, "signatureItem": "Nitro" },
+    { "id": "hype_train",     "name": "Hype Train",     "tagline": "Choo choo. Level 5 hype.", "color": "e8b923", "speed": 2, "acceleration": -2, "handling": 0, "signatureItem": "DonationTrain" }
+  ]
+}

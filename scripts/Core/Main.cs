@@ -25,6 +25,7 @@ public partial class Main : Node
         // --screenshot-count=8 --screenshot-interval=1.5   several shots: name_0.png, name_1.png …
         // --autopilot            the AI drives your kart (for testing).
         // --give=HypeRocket      give your kart this item at GO (see ItemKind).
+        // --laps=1               race length for this run (not saved).
         string screen = "menu", screenshot = "";
         double screenshotDelay = 2, screenshotInterval = 1;
         int screenshotCount = 1;
@@ -42,6 +43,7 @@ public partial class Main : Node
                 GetTree().CreateTimer(at, processAlways: true).Timeout += () => StreamHub.Instance.InjectLocal(line);
             }
             else if (arg == "--autopilot") RaceManager.DevAutopilot = true;
+            else if (arg.StartsWith("--laps=")) Game.Instance.Settings.Laps = int.Parse(arg[7..]);
             else if (arg.StartsWith("--give=") && Enum.TryParse<Race.Items.ItemKind>(arg[7..], true, out var item)) RaceManager.DevGiveItem = item;
             else if (arg.StartsWith("--join="))
                 foreach (var name in arg["--join=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))

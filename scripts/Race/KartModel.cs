@@ -10,6 +10,7 @@ namespace CXRacers.Race;
 public partial class KartModel : Node3D
 {
     public const string ArtPath = "res://art/karts/kart.tscn";
+    public const string RacerArtFolder = "res://art/racers/";
 
     private readonly List<Node3D> _wheels = new();
     private readonly List<Node3D> _frontWheels = new();
@@ -17,11 +18,23 @@ public partial class KartModel : Node3D
     private readonly List<MeshInstance3D> _sparks = new();
     private StandardMaterial3D _sparkMaterial;
     private float _wheelSpin;
+    private StandardMaterial3D _paint;
+    private readonly List<Node3D> _placeholderDriver = new();
 
-    public static KartModel Create(Color color)
+    /// <summary>
+    /// Builds a kart. With a roster racer: art/racers/&lt;id&gt;_kart.(tscn|glb) replaces the whole kart,
+    /// and art/racers/&lt;id&gt;.(tscn|glb) is the driver, scaled to fit the seat. Both are optional.
+    /// </summary>
+    public static KartModel Create(Color color, string racerId = null, float modelYaw = 180f)
     {
         var model = new KartModel { Name = "Model" };
-        if (ResourceLoader.Exists(ArtPath) && GD.Load<PackedScene>(ArtPath)?.Instantiate() is Node3D art)
+        var racerKart = racerId == null ? null : LoadArt(RacerArtFolder + racerId + "_kart");
+        if (racerKart != null)
+        {
+            model.AddChild(Fit(racerKart, modelYaw, length: 2.4f, height: null, basePosition: Vector3.Zero));
+            model.HookUpArt(racerKart, color);
+        }
+        else if (LoadArt(ArtPath.Replace(".tscn", "")) is { } art)
         {
             model.AddChild(art);
             model.HookUpArt(art, color);
@@ -30,8 +43,66 @@ public partial class KartModel : Node3D
         {
             model.BuildPlaceholder(color);
         }
+
+        var driver = racerId == null || racerKart != null ? null : LoadArt(RacerArtFolder + racerId);
+        if (driver != null)
+        {
+            foreach (var part in model._placeholderDriver) part.Visible = false;
+            model.AddChild(Fit(driver, modelYaw, length: null, height: 1.2f, basePosition: new Vector3(0, 0.62f, 0.25f)));
+        }
         model.BuildEffects();
         return model;
+    }
+
+    private static Node3D LoadArt(string pathWithoutExtension)
+    {
+        foreach (var ext in new[] { ".tscn", ".glb", ".gltf" })
+        {
+            string path = pathWithoutExtension + ext;
+            if (ResourceLoader.Exists(path) && GD.Load<PackedScene>(path)?.Instantiate() is Node3D node) return node;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Scales and centres a model whatever size it was exported at (Meshy models come in all
+    /// sizes): to <paramref name="height"/> tall or <paramref name="length"/> long, standing on
+    /// <paramref name="basePosition"/>.
+    /// </summary>
+    private static Node3D Fit(Node3D art, float yawDegrees, float? length, float? height, Vector3 basePosition)
+    {
+        var holder = new Node3D { Name = "Fitted" + art.Name };
+        var turned = new Node3D { RotationDegrees = new Vector3(0, yawDegrees, 0) };
+        holder.AddChild(turned);
+        turned.AddChild(art);
+
+        var box = BoundsOf(art, turned.Transform * art.Transform);
+        if (box.Size == Vector3.Zero) return holder;
+        float scale = height is { } h ? h / Mathf.Max(box.Size.Y, 0.001f) : length.Value / Mathf.Max(Mathf.Max(box.Size.Z, box.Size.X), 0.001f);
+        holder.Scale = Vector3.One * scale;
+        var bottomCentre = new Vector3(box.GetCenter().X, box.Position.Y, box.GetCenter().Z);
+        holder.Position = basePosition - bottomCentre * scale;
+        return holder;
+    }
+
+    private static Aabb BoundsOf(Node node, Transform3D toHolder)
+    {
+        var result = new Aabb();
+        bool any = false;
+        void Walk(Node n, Transform3D xf)
+        {
+            if (n is VisualInstance3D vi)
+            {
+                var b = xf * vi.GetAabb();
+                result = any ? result.Merge(b) : b;
+                any = true;
+            }
+            foreach (var child in n.GetChildren())
+                if (child is Node3D c) Walk(c, xf * c.Transform);
+                else Walk(child, xf);
+        }
+        Walk(node, toHolder);
+        return result;
     }
 
     private void HookUpArt(Node3D art, Color color)
@@ -44,12 +115,12 @@ public partial class KartModel : Node3D
         }
         // Optional: a MeshInstance3D named "Body" gets tinted with the racer's colour.
         if (art.FindChild("Body", true, false) is MeshInstance3D body)
-            body.MaterialOverride = new StandardMaterial3D { AlbedoColor = color, Metallic = 0.3f, Roughness = 0.4f };
+            body.MaterialOverride = _paint = new StandardMaterial3D { AlbedoColor = color, Metallic = 0.3f, Roughness = 0.4f };
     }
 
     private void BuildPlaceholder(Color color)
     {
-        var paint = new StandardMaterial3D { AlbedoColor = color, Metallic = 0.3f, Roughness = 0.35f };
+        var paint = _paint = new StandardMaterial3D { AlbedoColor = color, Metallic = 0.3f, Roughness = 0.35f, RimEnabled = true, Rim = 0.3f, RimTint = 0.5f };
         var dark = new StandardMaterial3D { AlbedoColor = new Color("1e1e24"), Roughness = 0.8f };
         var skin = new StandardMaterial3D { AlbedoColor = new Color("f1c27d") };
         var helmet = new StandardMaterial3D { AlbedoColor = color.Lightened(0.4f), Metallic = 0.5f, Roughness = 0.2f };
@@ -60,8 +131,12 @@ public partial class KartModel : Node3D
         Box(new Vector3(0.1f, 0.35f, 0.1f), new Vector3(-0.5f, 0.75f, 1.05f), dark);
         Box(new Vector3(0.1f, 0.35f, 0.1f), new Vector3(0.5f, 0.75f, 1.05f), dark);
         Box(new Vector3(0.7f, 0.4f, 0.6f), new Vector3(0, 0.8f, 0.35f), dark);           // seat
-        AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.3f, Height = 0.6f, Material = helmet }, Position = new Vector3(0, 1.25f, 0.25f) });
-        AddChild(new MeshInstance3D { Mesh = new CapsuleMesh { Radius = 0.25f, Height = 0.7f, Material = skin }, Position = new Vector3(0, 0.95f, 0.25f) });
+        var head = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.3f, Height = 0.6f, Material = helmet }, Position = new Vector3(0, 1.25f, 0.25f) };
+        var body = new MeshInstance3D { Mesh = new CapsuleMesh { Radius = 0.25f, Height = 0.7f, Material = skin }, Position = new Vector3(0, 0.95f, 0.25f) };
+        AddChild(head);
+        AddChild(body);
+        _placeholderDriver.Add(head);
+        _placeholderDriver.Add(body);
 
         var tyre = new CylinderMesh { TopRadius = 0.34f, BottomRadius = 0.34f, Height = 0.32f, Material = dark, RadialSegments = 14 };
         foreach (var (x, z) in new[] { (-0.78f, -0.75f), (0.78f, -0.75f), (-0.8f, 0.75f), (0.8f, 0.75f) })
@@ -108,6 +183,12 @@ public partial class KartModel : Node3D
             AddChild(spark);
             _sparks.Add(spark);
         }
+    }
+
+    /// <summary>Repaints the kart body (viewers pick colours with !color).</summary>
+    public void SetPaint(Color color)
+    {
+        if (_paint != null) _paint.AlbedoColor = color;
     }
 
     /// <summary>Called every frame by the kart to animate wheels and effects.</summary>

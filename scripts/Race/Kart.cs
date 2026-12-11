@@ -35,6 +35,10 @@ public partial class Kart : CharacterBody3D
     public bool IsPlayer;
     public ViewerRacer Viewer;             // set if a chat viewer is driving this kart
     public IKartController Controller;
+    /// <summary>The roster racer driving (null for generic karts).</summary>
+    public Roster.RacerDefinition Racer { get; private set; }
+    /// <summary>Item that turns up more often for this kart's racer.</summary>
+    public ItemKind Signature { get; private set; }
     public bool ControlsEnabled;
 
     // ---- modifiers (AI skill, rubber-banding, chat chaos) ----
@@ -69,7 +73,7 @@ public partial class Kart : CharacterBody3D
     public event Action<Kart> TrickLanded;
 
     public float Speed => _speed;
-    public float TopSpeed => MaxSpeed * SpeedMultiplier * (_lagTimer > 0 ? 0.55f : 1f);
+    public float TopSpeed => MaxSpeed * SpeedMultiplier * (_lagTimer > 0 ? _lagFactor : 1f);
     public bool IsBoosting => _boostTimer > 0;
     public bool IsDrifting => _drifting;
     public bool IsSpinning => _spinTimer > 0;
@@ -109,6 +113,7 @@ public partial class Kart : CharacterBody3D
     private float _rouletteTimer, _rouletteTick;
     private ItemKind _rouletteResult;
     private float _shieldTimer, _starTimer, _lagTimer;
+    private float _lagFactor = 0.55f;
     private MeshInstance3D _bubble;
     private StandardMaterial3D _bubbleMaterial;
     private AudioStreamPlayer3D _engine, _squeal;
@@ -182,6 +187,60 @@ public partial class Kart : CharacterBody3D
         if (_nameTag == null) return;
         _nameTag.Text = viewer.Name;
         _nameTag.Modulate = StreamHub.PlatformColor(viewer.Platform).Lightened(0.2f);
+    }
+
+    /// <summary>
+    /// Makes this kart a roster racer: their colour, stats, signature item and model.
+    /// <paramref name="keepName"/> keeps a viewer's name on the tag.
+    /// </summary>
+    public void ApplyRacer(Roster.RacerDefinition racer, bool keepName = false)
+    {
+        if (racer == null) return;
+        Racer = racer;
+        if (!keepName) RacerName = racer.Name;
+        if (racer.Color.Length == 6) BodyColor = new Color(racer.Color);
+        MaxSpeed *= racer.SpeedFactor;
+        Acceleration *= racer.AccelerationFactor;
+        TurnRate *= racer.HandlingFactor;
+        Signature = System.Enum.TryParse<ItemKind>(racer.SignatureItem, true, out var sig) ? sig : ItemKind.None;
+
+        _model.QueueFree();
+        RemoveChild(_model);
+        _model = KartModel.Create(BodyColor, racer.Id, racer.ModelYaw);
+        AddChild(_model);
+        if (_nameTag != null && !keepName)
+        {
+            _nameTag.Text = racer.Name;
+            _nameTag.Modulate = BodyColor.Lightened(0.35f);
+        }
+    }
+
+    /// <summary>Applies a viewer's unlocks: kart colour, level badge, gold name tag.</summary>
+    public void ApplyProfile(Progression.ViewerProfile profile)
+    {
+        if (profile == null) return;
+        int level = profile.Level;
+        if (Progression.Levels.Has(level, Progression.Perk.KartColor) && profile.KartColor.Length == 6)
+        {
+            BodyColor = new Color(profile.KartColor);
+            _model.SetPaint(BodyColor);
+        }
+        if (_nameTag == null) return;
+        if (Progression.Levels.Has(level, Progression.Perk.LevelBadge)) _nameTag.Text = $"Lv{level} {RacerName}";
+        if (Progression.Levels.Has(level, Progression.Perk.GoldTag))
+        {
+            _nameTag.Modulate = new Color("ffd43b");
+            _nameTag.OutlineModulate = new Color("7a4a00");
+        }
+    }
+
+    /// <summary>Puts an item straight in the slot (level perks), no roulette.</summary>
+    public void GiveItem(ItemKind item)
+    {
+        HeldItem = item;
+        ItemUses = ItemCatalog.Get(item)?.Uses ?? 1;
+        RouletteShowing = item;
+        _rouletteTimer = 0;
     }
 
     public override void _PhysicsProcess(double delta)
@@ -452,7 +511,7 @@ public partial class Kart : CharacterBody3D
         _squash += _squashVelocity * dt;
 
         // Lag spike: the kart stutters like a dropped frame.
-        var jitter = IsLagged && GD.Randf() < 0.3f
+        var jitter = IsLagged && _lagFactor < 0.6f && GD.Randf() < 0.3f
             ? new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f) * 0.35f
             : Vector3.Zero;
 
@@ -530,11 +589,13 @@ public partial class Kart : CharacterBody3D
         _spinTimer = 0;
     }
 
-    public void LagOut(float seconds)
+    /// <summary>Slowed down for a while (Lag Spike, Ad Break). <paramref name="factor"/> scales top speed.</summary>
+    public void LagOut(float seconds, float factor = 0.55f)
     {
         if (IsInvincible || ConsumeShield()) return;
         _lagTimer = seconds;
-        _speed *= 0.7f;
+        _lagFactor = factor;
+        _speed *= Mathf.Lerp(1f, 0.7f, (1f - factor) / 0.45f);
         _drifting = false;
     }
 

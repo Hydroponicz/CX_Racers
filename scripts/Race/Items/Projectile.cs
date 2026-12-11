@@ -12,7 +12,9 @@ namespace CXRacers.Race.Items;
 /// </summary>
 public partial class Projectile : Node3D
 {
-    public enum Type { Rocket, Hammer }
+    public enum Type { Rocket, Hammer, Bomb }
+
+    private const float BombRange = 32f;
 
     private Type _type;
     private TrackBuilder _track;
@@ -33,15 +35,15 @@ public partial class Projectile : Node3D
             _target = target,
             _track = track,
             _karts = karts,
-            _speed = type == Type.Rocket ? Mathf.Max(52f, owner.Speed + 22f) : 75f,
-            _height = type == Type.Rocket ? 0.9f : 3f,
-            _life = type == Type.Rocket ? 7f : 12f,
+            _speed = type switch { Type.Rocket => Mathf.Max(52f, owner.Speed + 22f), Type.Bomb => Mathf.Max(30f, owner.Speed + 14f), _ => 75f },
+            _height = type == Type.Hammer ? 3f : 0.9f,
+            _life = type == Type.Hammer ? 12f : 7f,
             TopLevel = true,
         };
         p._offset = track.GetClosestOffset(owner.GlobalPosition) + 2.5f;
         var local = track.GetFrame(p._offset).AffineInverse() * owner.GlobalPosition;
         p._lateral = local.X;
-        p._visual = type == Type.Rocket ? BuildRocket() : BuildHammer();
+        p._visual = type switch { Type.Rocket => BuildRocket(), Type.Bomb => BuildBomb(), _ => BuildHammer() };
         p.AddChild(p._visual);
         return p;
     }
@@ -49,7 +51,8 @@ public partial class Projectile : Node3D
     public override void _Ready()
     {
         GlobalTransform = _track.GetFrame(_offset, _lateral, _height);
-        Sfx.PlayAt(this, _type == Type.Rocket ? "rocket" : "hammer", GlobalPosition, _type == Type.Rocket ? -2f : -6f, _type == Type.Hammer ? 1.6f : 1f);
+        string sound = _type switch { Type.Rocket => "rocket", Type.Bomb => "throw", _ => "hammer" };
+        Sfx.PlayAt(this, sound, GlobalPosition, _type == Type.Hammer ? -6f : -2f, _type == Type.Hammer ? 1.6f : 1f);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -79,6 +82,17 @@ public partial class Projectile : Node3D
         }
         _lateral = Mathf.MoveToward(_lateral, targetLateral, dt * (gap < 30 ? 30f : 6f));
 
+        if (_type == Type.Bomb)
+        {
+            // A lob: up and over, landing ~30 m ahead, then boom.
+            float t = _travelled / BombRange;
+            _height = 0.9f + 7f * t * (1f - t) * 2f;
+            _visual.RotateX(-dt * 6f);
+            var f = _track.GetFrame(_offset, _lateral, _height);
+            GlobalPosition = f.Origin;
+            if (t >= 1f) Explode();
+            return;
+        }
         if (_type == Type.Hammer)
         {
             // Rise up high, cruise, then dive on the target.
@@ -122,7 +136,8 @@ public partial class Projectile : Node3D
         if (IsQueuedForDeletion()) return;
         var at = GlobalPosition;
         if (_type == Type.Hammer && _target != null) _target.Hit(this, 1.6f); // the hammer's victim can't dodge
-        Effects.Explode(GetParent(), at - Vector3.Up * 0.8f, _type == Type.Hammer ? 4.5f : 3.6f, _owner, _karts);
+        float radius = _type switch { Type.Hammer => 4.5f, Type.Bomb => 5.5f, _ => 3.6f };
+        Effects.Explode(GetParent(), at - Vector3.Up * 0.8f, radius, _type == Type.Bomb ? null : _owner, _karts);
         QueueFree();
     }
 
@@ -143,6 +158,21 @@ public partial class Projectile : Node3D
         }
         root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.18f, BottomRadius = 0f, Height = 0.7f, Material = flame }, RotationDegrees = new Vector3(90, 0, 0), Position = new Vector3(0, 0, 0.95f) });
         root.AddChild(new OmniLight3D { LightColor = new Color("ff922b"), LightEnergy = 2f, OmniRange = 5f, Position = new Vector3(0, 0, 1f) });
+        return root;
+    }
+
+    private static Node3D BuildBomb()
+    {
+        var root = new Node3D();
+        var shell = new StandardMaterial3D { AlbedoColor = new Color("7048e8"), Metallic = 0.3f, Roughness = 0.3f, RimEnabled = true, Rim = 0.5f };
+        root.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.6f, Height = 1.2f, Material = shell } });
+        root.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.06f, BottomRadius = 0.06f, Height = 0.4f, Material = new StandardMaterial3D { AlbedoColor = new Color("495057") } },
+            Position = new Vector3(0, 0.7f, 0),
+        });
+        root.AddChild(new OmniLight3D { LightColor = new Color("ffd43b"), LightEnergy = 2f, OmniRange = 3f, Position = new Vector3(0, 0.95f, 0) });
+        root.AddChild(new Label3D { Text = "SUB", FontSize = 72, PixelSize = 0.008f, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, OutlineSize = 12, Position = new Vector3(0, 0, 0) });
         return root;
     }
 

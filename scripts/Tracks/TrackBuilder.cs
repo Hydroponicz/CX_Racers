@@ -490,6 +490,7 @@ public partial class TrackBuilder : Node3D
     private void BuildScenery()
     {
         if (Definition.SceneryCount <= 0) return;
+        if (Definition.Scenery == SceneryKind.Studio) { BuildStudio(); return; }
         // string.GetHashCode is randomised per run, so derive a stable seed to keep scenery identical every race.
         int seed = 17;
         foreach (char c in Definition.Id) seed = unchecked(seed * 31 + c);
@@ -636,6 +637,103 @@ public partial class TrackBuilder : Node3D
             AddChild(new MultiMeshInstance3D { Name = "Flowers", Multimesh = mm, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
     }
+
+    // ------------------------------------------------------------------ Live Studio props
+
+    private const string GlowShader = @"
+shader_type spatial;
+render_mode cull_disabled;
+uniform float glow = 1.6;
+void fragment() {
+    ALBEDO = COLOR.rgb * 0.35;
+    EMISSION = COLOR.rgb * glow;
+    ROUGHNESS = 0.4;
+}";
+
+    /// <summary>
+    /// A giant streamer's desk: glowing RGB keycaps scattered like rocks, huge monitors showing
+    /// the stream, microphones on boom arms and floating chat bubbles.
+    /// </summary>
+    private void BuildStudio()
+    {
+        int seed = 23;
+        foreach (char c in Definition.Id) seed = unchecked(seed * 31 + c);
+        var rng = new Random(seed & 0x7fffffff);
+
+        // Keycaps: one MultiMesh, colour per instance through a tiny emissive shader.
+        var keyMat = new ShaderMaterial { Shader = new Shader { Code = GlowShader } };
+        var key = new BoxMesh { Size = new Vector3(6, 3, 6) };
+        key.SurfaceSetMaterial(0, keyMat);
+        var placed = new List<Transform3D>();
+        int attempts = 0;
+        while (placed.Count < Definition.SceneryCount && attempts++ < 3000)
+        {
+            float offset = rng.NextSingle() * Length;
+            float side = rng.NextSingle() < 0.5f ? -1 : 1;
+            var p = GetFrame(offset, side * (WallOffset + 6f + rng.NextSingle() * 60f)).Origin;
+            var c = Curve.GetClosestPoint(p);
+            if (new Vector2(c.X - p.X, c.Z - p.Z).Length() < WallOffset + 5f) continue;
+            float s = 0.7f + rng.NextSingle() * 0.8f;
+            p.Y = GroundY + 1.5f * s;
+            placed.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, rng.NextSingle() * Mathf.Tau).Scaled(Vector3.One * s), p));
+        }
+        Color[] rgb = [new("9146ff"), new("53fc18"), new("ff3b3b"), new("26e0ff"), new("ff3df2"), new("ffd43b")];
+        var mm = MakeMultiMesh(key, placed, rng, Colors.White, 1, 0);
+        for (int i = 0; i < placed.Count; i++) mm.SetInstanceColor(i, rgb[rng.Next(rgb.Length)]);
+        AddChild(new MultiMeshInstance3D { Name = "Keycaps", Multimesh = mm });
+
+        string[] screens = ["● LIVE", "CHAT: GG", "SUB HYPE", "!join", "POG", "RAID INCOMING", "BOOST!", "W CHAT"];
+        var frameMat = new StandardMaterial3D { AlbedoColor = new Color("15131f"), Metallic = 0.5f, Roughness = 0.35f };
+        for (int i = 0; i < 9; i++)
+        {
+            float offset = Length * (i + 0.5f) / 9f;
+            float side = i % 2 == 0 ? -1 : 1;
+            var f = GetFrame(offset, side * (WallOffset + 30f));
+            var facing = Basis.LookingAt(new Vector3(-f.Basis.X.X * side, 0, -f.Basis.X.Z * side).Normalized() * -1f, Vector3.Up);
+            var root = new Node3D { Name = $"Monitor{i}", Transform = new Transform3D(facing, new Vector3(f.Origin.X, GroundY, f.Origin.Z)) };
+            AddChild(root);
+            var colour = rgb[i % rgb.Length];
+            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(30, 17, 1.2f), Material = frameMat }, Position = new Vector3(0, 16, 0) });
+            root.AddChild(new MeshInstance3D
+            {
+                Mesh = new QuadMesh { Size = new Vector2(28, 15) },
+                MaterialOverride = new StandardMaterial3D { AlbedoColor = colour.Darkened(0.7f), EmissionEnabled = true, Emission = colour.Darkened(0.4f), EmissionEnergyMultiplier = 1.2f },
+                Position = new Vector3(0, 16, 0.62f),
+            });
+            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2, 7.5f, 2), Material = frameMat }, Position = new Vector3(0, 3.75f, -0.5f) });
+            root.AddChild(new Label3D
+            {
+                Text = screens[i % screens.Length], FontSize = 300, PixelSize = 0.02f, OutlineSize = 0,
+                Modulate = colour.Lightened(0.5f), Position = new Vector3(0, 16, 0.7f), DoubleSided = false,
+            });
+        }
+
+        // Microphones on stands near the corners, and chat bubbles hanging in the air.
+        var metal = new StandardMaterial3D { AlbedoColor = new Color("2b2838"), Metallic = 0.8f, Roughness = 0.3f };
+        var grille = new StandardMaterial3D { AlbedoColor = new Color("6c6a80"), Metallic = 0.9f, Roughness = 0.5f };
+        for (int i = 0; i < 4; i++)
+        {
+            var f = GetFrame(Length * (0.12f + i * 0.25f), (i % 2 == 0 ? 1 : -1) * (WallOffset + 14f));
+            var root = new Node3D { Name = $"Mic{i}", Position = new Vector3(f.Origin.X, GroundY, f.Origin.Z) };
+            AddChild(root);
+            root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.6f, BottomRadius = 0.6f, Height = 14f, Material = metal }, Position = new Vector3(0, 7, 0) });
+            root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 3f, BottomRadius = 3.5f, Height = 0.8f, Material = metal }, Position = new Vector3(0, 0.4f, 0) });
+            root.AddChild(new MeshInstance3D { Mesh = new CapsuleMesh { Radius = 2.4f, Height = 7f, Material = grille }, Position = new Vector3(0, 17.5f, 0) });
+            root.AddChild(new OmniLight3D { LightColor = rgb[i], LightEnergy = 3f, OmniRange = 22f, Position = new Vector3(0, 12, 0) });
+        }
+        string[] chat = ["GG", "W", "LETS GO", "KEKW", "!join", "first", "boost pls", "o7"];
+        for (int i = 0; i < 12; i++)
+        {
+            var f = GetFrame(Length * i / 12f + 20f, (rng.NextSingle() * 2 - 1) * HalfWidth * 0.6f, 9f + rng.NextSingle() * 4f);
+            AddChild(new Label3D
+            {
+                Text = chat[rng.Next(chat.Length)], FontSize = 160, PixelSize = 0.012f, OutlineSize = 30,
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Position = f.Origin,
+                Modulate = Colors.White, OutlineModulate = rgb[rng.Next(rgb.Length)],
+            });
+        }
+    }
+
 
     private void BuildEnvironment()
     {

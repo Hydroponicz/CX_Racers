@@ -16,6 +16,10 @@ public sealed class GameSettings
     public int SfxVolume = 70;
     /// <summary>Items, item boxes and ramps on the track.</summary>
     public bool ItemsEnabled = true;
+    /// <summary>Roster racer the streamer drives (id from data/racers.json, blank = their own kart).</summary>
+    public string PlayerRacer = "";
+    /// <summary>Fill the AI karts with roster racers instead of generic bots.</summary>
+    public bool RosterOpponents = true;
 
     // Chat features
     public int MapVoteSeconds = 30;
@@ -77,6 +81,8 @@ public sealed class GameSettings
         s.AiCount = (int)cfg.GetValue("race", "ai_count", s.AiCount);
         s.SfxVolume = (int)cfg.GetValue("race", "sfx_volume", s.SfxVolume);
         s.ItemsEnabled = (bool)cfg.GetValue("race", "items_enabled", s.ItemsEnabled);
+        s.PlayerRacer = (string)cfg.GetValue("race", "player_racer", s.PlayerRacer);
+        s.RosterOpponents = (bool)cfg.GetValue("race", "roster_opponents", s.RosterOpponents);
 
         s.MapVoteSeconds = (int)cfg.GetValue("chat", "map_vote_seconds", s.MapVoteSeconds);
         s.MapVoteOptions = (int)cfg.GetValue("chat", "map_vote_options", s.MapVoteOptions);
@@ -124,6 +130,8 @@ public sealed class GameSettings
         cfg.SetValue("race", "ai_count", AiCount);
         cfg.SetValue("race", "sfx_volume", SfxVolume);
         cfg.SetValue("race", "items_enabled", ItemsEnabled);
+        cfg.SetValue("race", "player_racer", PlayerRacer);
+        cfg.SetValue("race", "roster_opponents", RosterOpponents);
 
         cfg.SetValue("chat", "map_vote_seconds", MapVoteSeconds);
         cfg.SetValue("chat", "map_vote_options", MapVoteOptions);

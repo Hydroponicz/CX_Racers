@@ -15,6 +15,9 @@ public enum ItemKind
     BanHammer,      // flies to the leader and smashes them
     LagSpike,       // everyone ahead of you stutters and slows down
     DonationTrain,  // long boost, can't be hit, bumps karts aside
+    AdBreak,        // everyone else slows down while "the ad plays"
+    SubBomb,        // lobbed forward, explodes where it lands
+    EmoteSpam,      // drops three GG puddles behind you
 }
 
 /// <summary>One item's look and how likely each place is to roll it. Godot-free so it can be unit tested.</summary>
@@ -37,6 +40,9 @@ public static class ItemCatalog
         new(ItemKind.BanHammer,     "Ban Hammer",     "B",  "be4bdb", 1, [0, 0, 1, 2]),
         new(ItemKind.LagSpike,      "Lag Spike",      "L",  "fab005", 1, [0, 0, 1, 2]),
         new(ItemKind.DonationTrain, "Donation Train", "$",  "40c057", 1, [0, 0, 1, 3]),
+        new(ItemKind.AdBreak,       "Ad Break",       "AD", "fd7e14", 1, [0, 0, 1, 2]),
+        new(ItemKind.SubBomb,       "Sub Bomb",       "SB", "9775fa", 1, [1, 3, 3, 1]),
+        new(ItemKind.EmoteSpam,     "Emote Spam",     "GG", "20c997", 3, [3, 2, 1, 0]),
     ];
 
     public static ItemInfo Get(ItemKind kind) => All.FirstOrDefault(i => i.Kind == kind);
@@ -49,15 +55,19 @@ public static class ItemCatalog
         return f < 0.5f ? 1 : f < 0.8f ? 2 : 3;
     }
 
-    /// <summary>Picks an item for a kart in <paramref name="place"/> out of <paramref name="racers"/>.</summary>
-    public static ItemKind Roll(int place, int racers, Random rng)
+    /// <summary>
+    /// Picks an item for a kart in <paramref name="place"/> out of <paramref name="racers"/>.
+    /// A racer's <paramref name="signature"/> item is 2.5× as likely (and possible in any band).
+    /// </summary>
+    public static ItemKind Roll(int place, int racers, Random rng, ItemKind signature = ItemKind.None)
     {
         int band = Band(place, racers);
-        float total = All.Sum(i => i.WeightByBand[band]);
+        float Weight(ItemInfo i) => i.Kind == signature ? Math.Max(0.5f, i.WeightByBand[band] * 2.5f) : i.WeightByBand[band];
+        float total = All.Sum(Weight);
         float pick = (float)rng.NextDouble() * total;
         foreach (var item in All)
         {
-            pick -= item.WeightByBand[band];
+            pick -= Weight(item);
             if (pick < 0) return item.Kind;
         }
         return ItemKind.Nitro;

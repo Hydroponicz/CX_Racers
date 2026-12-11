@@ -84,6 +84,7 @@ public partial class MapVoteScreen : Control
         bottom.AddChild(right);
 
         StreamHub.Instance.ChatReceived += OnChat;
+        Game.Instance.Notice += AddFeed;
         Game.Instance.ViewerJoined += OnViewerJoined;
         RefreshRoster();
         Refresh();
@@ -93,6 +94,7 @@ public partial class MapVoteScreen : Control
     public override void _ExitTree()
     {
         if (StreamHub.Instance != null) StreamHub.Instance.ChatReceived -= OnChat;
+        if (Game.Instance != null) Game.Instance.Notice -= AddFeed;
         if (Game.Instance != null) Game.Instance.ViewerJoined -= OnViewerJoined;
     }
 
@@ -168,6 +170,7 @@ public partial class MapVoteScreen : Control
         if (!_vote.IsOpen) return;
         int choice = ChatCommands.ParseVote(msg.Text, _options.Count);
         if (choice == 0 || !_vote.Submit(msg.VoterKey, choice - 1)) return;
+        Game.Instance.AwardVote(_vote, msg, Progression.XpRules.TrackVote);
         string color = StreamHub.PlatformColor(msg.Platform).ToHtml(false);
         AddFeed($"[color=#{color}]■[/color] {UiKit.EscapeBbcode(msg.DisplayName)} voted [b]{choice}[/b]");
     }

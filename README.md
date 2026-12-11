@@ -30,6 +30,9 @@ Drive through the floating **?** boxes to spin for an item. Karts near the back 
 | Ban Hammer | Flies over everyone and smashes the leader |
 | Lag Spike | Everyone ahead of you stutters and slows down for a moment |
 | Donation Train | Long boost; you can't be hit, and you knock karts aside |
+| Ad Break | Everyone else slows down while "the ad plays" |
+| Sub Bomb | Lobbed about 30 m ahead; explodes where it lands |
+| Emote Spam | Three slippery GG/LOL puddles to drop behind you |
 
 Items can be turned off in Settings → Race.
 
@@ -47,11 +50,17 @@ scripts/Streaming/            Twitch / Kick / YouTube chat clients, StreamHub (a
 scripts/Voting/               VoteSession: timed polls, one vote per viewer
 scripts/Tracks/               Track definitions + procedural track builder
 scripts/Race/                 Kart physics, AI, camera, race rules, HUD, chat chaos
+scripts/Race/Items/           Item boxes, items, rockets/hammers/bombs, explosions
+scripts/Audio/                Sound effects, all synthesized in code
+scripts/Progression/          Viewer levels, XP and unlocks
+scripts/Roster/               Racer roster loader (data/racers.json)
 scripts/UI/                   Menus, settings, track vote screen
+data/racers.json              The racers: names, colours, stats, signature items
 art/                          Drop-in art (replaces placeholders automatically)
-docs/STREAMING.md             How each platform connects, chat commands, quotas
+docs/STREAMING.md             How each platform connects, chat commands, viewer levels
+docs/RACERS.md                Adding racers and their (Meshy) models
 docs/ART_PIPELINE.md          What your kart and track scenes need to contain
-tests/CXRacers.Tests/         Unit tests for chat parsing and voting (no Godot needed)
+tests/CXRacers.Tests/         Unit tests for chat, voting, items, sounds, levels, roster (no Godot needed)
 server/kick-relay/            Node.js server that turns Kick chat webhooks into a WebSocket feed
 ```
 

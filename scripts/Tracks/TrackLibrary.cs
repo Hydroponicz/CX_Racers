@@ -92,6 +92,26 @@ public static class TrackLibrary
             SceneryCount = 180,
             Night = true,
         },
+        new()
+        {
+            Id = "live_studio",
+            Name = "Live Studio",
+            Description = "Race through a giant streaming setup. Play button shaped. Chat is watching.",
+            Points = PlayButton(200, 45),
+            Width = 15,
+            BoostPads = [0.2f, 0.53f, 0.86f],
+            RoadColor = new("1e1a33"),
+            GroundColor = new("120e22"),
+            WallColor = new("9146ff"),
+            SkyTop = new("06040f"),
+            SkyHorizon = new("3a1c70"),
+            SunColor = new("c9b8ff"),
+            SunAngleDeg = -40,
+            SceneryColor = new("53fc18"),
+            Scenery = SceneryKind.Studio,
+            SceneryCount = 70,
+            Night = true,
+        },
     };
 
     public static TrackDefinition Get(string id) => All.FirstOrDefault(t => t.Id == id) ?? All[0];
@@ -117,6 +137,46 @@ public static class TrackLibrary
             float a = Mathf.Pi + Mathf.Pi * i / arcSteps;
             pts.Add(new Vector3(radius * Mathf.Cos(a), 0, h - radius * Mathf.Sin(a)));
         }
+        return pts.ToArray();
+    }
+
+    /// <summary>
+    /// A rounded triangle pointing +X, like a play button. Starts halfway along the flat back edge.
+    /// </summary>
+    private static Vector3[] PlayButton(float circumradius, float cornerRadius)
+    {
+        var loop = new List<Vector3>();
+        for (int k = 0; k < 3; k++)
+        {
+            float theta = Mathf.Tau * k / 3f;
+            var vertex = new Vector2(Mathf.Cos(theta), Mathf.Sin(theta)) * circumradius;
+            var centre = vertex - vertex.Normalized() * cornerRadius * 2f;
+            // Corner: 120 degrees of arc around the outward direction.
+            for (int i = 0; i <= 4; i++)
+            {
+                float a = theta - Mathf.Pi / 3f + (Mathf.Tau / 3f) * i / 4f;
+                var p = centre + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * cornerRadius;
+                loop.Add(new Vector3(p.X, 0, p.Y));
+            }
+            // Straight to the next corner, with points every ~35 m so the spline stays straight.
+            float nextTheta = Mathf.Tau * (k + 1) / 3f;
+            var nextVertex = new Vector2(Mathf.Cos(nextTheta), Mathf.Sin(nextTheta)) * circumradius;
+            var nextCentre = nextVertex - nextVertex.Normalized() * cornerRadius * 2f;
+            var from = new Vector2(loop[^1].X, loop[^1].Z);
+            float a2 = nextTheta - Mathf.Pi / 3f;
+            var to = nextCentre + new Vector2(Mathf.Cos(a2), Mathf.Sin(a2)) * cornerRadius;
+            int steps = Mathf.Max(2, Mathf.RoundToInt(from.DistanceTo(to) / 35f));
+            for (int i = 1; i < steps; i++)
+            {
+                var p = from.Lerp(to, i / (float)steps);
+                loop.Add(new Vector3(p.X, 0, p.Y));
+            }
+        }
+        // Start on the flat back edge (the one at negative X), and give it gentle hills.
+        int start = loop.Select((p, i) => (p, i)).Where(q => q.p.X < 0).OrderBy(q => Mathf.Abs(q.p.Z)).First().i;
+        var pts = loop.Skip(start).Concat(loop.Take(start)).ToList();
+        for (int i = 0; i < pts.Count; i++)
+            pts[i] = new Vector3(pts[i].X, 5f - 5f * Mathf.Cos(Mathf.Tau * i / pts.Count * 2f), pts[i].Z);
         return pts.ToArray();
     }
 
