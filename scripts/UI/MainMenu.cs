@@ -11,6 +11,7 @@ public partial class MainMenu : Control
     public event Action QuickRacePressed;
     public event Action AutoModePressed;
     public event Action SettingsPressed;
+    public event Action RacerPressed;
     public event Action QuitPressed;
 
     private Label _status;
@@ -34,6 +35,8 @@ public partial class MainMenu : Control
         var play = UiKit.Button("Race (chat votes the track)", () => PlayPressed?.Invoke(), 460);
         column.AddChild(play);
         column.AddChild(UiKit.Button("Quick race (random track)", () => QuickRacePressed?.Invoke(), 460));
+        var racer = Roster.RacerRoster.Find(Game.Instance.EnabledRacers, Game.Instance.Settings.PlayerRacer);
+        column.AddChild(UiKit.Button($"Your racer: {racer?.Name ?? "My own kart"}  ▸", () => RacerPressed?.Invoke(), 460));
         column.AddChild(UiKit.Button("Auto mode (AFK: chat races on its own)", () => AutoModePressed?.Invoke(), 460));
         column.AddChild(UiKit.Button("Settings & stream connections", () => SettingsPressed?.Invoke(), 460));
         column.AddChild(UiKit.Button("Quit", () => QuitPressed?.Invoke(), 460));

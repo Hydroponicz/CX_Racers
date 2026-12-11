@@ -46,6 +46,20 @@ public static class TrackLook
     public static StandardMaterial3D Road(TrackDefinition def)
     {
         var c = def.RoadColor;
+        if (LoadSet("road") is { } set)
+        {
+            var tyreWear = Noise(12, 0.01f, FastNoiseLite.NoiseTypeEnum.SimplexSmooth, Ramp((0f, new Color(0.86f, 0.86f, 0.86f)), (0.55f, Colors.White), (1f, Colors.White)), octaves: 3);
+            var road = set.Material(c);
+            road.DetailEnabled = true;
+            road.DetailAlbedo = tyreWear;
+            road.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul;
+            road.DetailUVLayer = BaseMaterial3D.DetailUV.UV1;
+            road.Uv1Scale = new Vector3(3f, 3f, 1f);
+            road.NormalScale = 0.6f;
+            if (def.Night) road.Roughness = 0.7f; // RoughnessTexture is multiplied by this
+            road.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            return road;
+        }
         // Fine aggregate speckle, low contrast; big soft blotches (tyre wear, patches) on top.
         var albedo = Noise(11, 0.35f, FastNoiseLite.NoiseTypeEnum.Value, Ramp(
             (0f, c.Darkened(0.12f)), (0.5f, c), (0.85f, c.Lightened(0.06f)), (1f, c.Lightened(0.2f))), octaves: 2);
@@ -71,6 +85,24 @@ public static class TrackLook
     public static StandardMaterial3D Ground(TrackDefinition def)
     {
         var c = def.GroundColor;
+        if (def.GroundTexture.Length > 0 && LoadSet(def.GroundTexture) is { } set)
+        {
+            // The photo texture tiles every 4 m; a big soft light/dark pattern on top hides the repeat.
+            var patches = Noise(21, 0.012f, FastNoiseLite.NoiseTypeEnum.SimplexSmooth, Ramp(
+                (0f, new Color(0.78f, 0.78f, 0.78f)), (0.5f, Colors.White), (1f, new Color(1f, 1f, 0.92f))), size: 1024, octaves: 4);
+            var ground = set.Material(c);
+            ground.Uv1Triplanar = true;
+            ground.Uv1WorldTriplanar = true;
+            ground.Uv1Scale = new Vector3(0.25f, 0.25f, 0.25f);
+            ground.DetailEnabled = true;
+            ground.DetailAlbedo = patches;
+            ground.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul;
+            ground.UV2Triplanar = true;
+            ground.UV2WorldTriplanar = true;
+            ground.UV2Scale = new Vector3(0.012f, 0.012f, 0.012f);
+            ground.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
+            return ground;
+        }
         var albedo = Noise(21, 0.012f, FastNoiseLite.NoiseTypeEnum.SimplexSmooth, Ramp(
             (0f, c.Darkened(0.18f)), (0.4f, c), (0.7f, c.Lightened(0.08f)), (1f, new Color(c.R * 1.05f, c.G * 1.1f, c.B * 0.85f))), size: 1024, octaves: 5);
         var grain = Noise(22, 0.25f, FastNoiseLite.NoiseTypeEnum.Value, Ramp((0f, new Color(0.85f, 0.85f, 0.85f)), (1f, Colors.White)), octaves: 2);
@@ -95,17 +127,77 @@ public static class TrackLook
     /// <summary>Vertex-coloured surfaces (walls, kerbs, ramps) with a little painted-concrete grit.</summary>
     public static StandardMaterial3D Painted(float roughness = 0.75f)
     {
-        var grit = Noise(31, 0.15f, FastNoiseLite.NoiseTypeEnum.Perlin, Ramp((0f, new Color(0.8f, 0.8f, 0.8f)), (0.6f, new Color(0.95f, 0.95f, 0.95f)), (1f, Colors.White)), size: 256, octaves: 3);
+        var concrete = LoadSet("concrete");
+        var grit = concrete?.Albedo ?? Noise(31, 0.15f, FastNoiseLite.NoiseTypeEnum.Perlin, Ramp((0f, new Color(0.8f, 0.8f, 0.8f)), (0.6f, new Color(0.95f, 0.95f, 0.95f)), (1f, Colors.White)), size: 256, octaves: 3);
         return new StandardMaterial3D
         {
             VertexColorUseAsAlbedo = true,
             AlbedoTexture = grit,
+            // The concrete photo averages ~65% grey: brighten so painted colours keep their brightness.
+            AlbedoColor = concrete != null ? new Color(1.45f, 1.45f, 1.45f) : Colors.White,
+            NormalEnabled = concrete != null,
+            NormalTexture = concrete?.Normal,
+            NormalScale = 0.5f,
             Uv1Triplanar = true,
             Uv1WorldTriplanar = true,
             Uv1Scale = new Vector3(0.25f, 0.25f, 0.25f),
             Roughness = roughness,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
         };
+    }
+
+    // ------------------------------------------------------------------ downloaded textures
+
+    /// <summary>A photo texture set from art/textures/&lt;name&gt;/ (albedo, normal, roughness .jpg/.png).</summary>
+    public sealed class TextureSet
+    {
+        public Texture2D Albedo, Normal, Roughness;
+        public Color Average = new(0.5f, 0.5f, 0.5f);
+
+        /// <summary>A material whose average colour comes out as <paramref name="target"/>, so each track keeps its palette.</summary>
+        public StandardMaterial3D Material(Color target) => new()
+        {
+            AlbedoTexture = Albedo,
+            AlbedoColor = new Color(target.R / Mathf.Max(Average.R, 0.02f), target.G / Mathf.Max(Average.G, 0.02f), target.B / Mathf.Max(Average.B, 0.02f)),
+            NormalEnabled = Normal != null,
+            NormalTexture = Normal,
+            RoughnessTexture = Roughness,
+            Roughness = 1f,
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+        };
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<string, TextureSet> _sets = new();
+
+    public static TextureSet LoadSet(string name)
+    {
+        if (_sets.TryGetValue(name, out var cached)) return cached;
+        Texture2D Load(string map)
+        {
+            foreach (var ext in new[] { ".jpg", ".png", ".webp" })
+            {
+                string path = $"res://art/textures/{name}/{map}{ext}";
+                if (ResourceLoader.Exists(path)) return GD.Load<Texture2D>(path);
+            }
+            return null;
+        }
+        TextureSet set = null;
+        if (Load("albedo") is { } albedo)
+        {
+            set = new TextureSet { Albedo = albedo, Normal = Load("normal"), Roughness = Load("roughness") };
+            var img = albedo.GetImage();
+            if (img != null)
+            {
+                if (img.IsCompressed()) img.Decompress();
+                img.Resize(16, 16, Image.Interpolation.Bilinear);
+                float r = 0, g = 0, b = 0;
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++) { var p = img.GetPixel(x, y); r += p.R; g += p.G; b += p.B; }
+                set.Average = new Color(r / 256, g / 256, b / 256);
+            }
+        }
+        _sets[name] = set;
+        return set;
     }
 
     // ------------------------------------------------------------------ sky & light

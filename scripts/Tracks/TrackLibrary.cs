@@ -14,6 +14,7 @@ public static class TrackLibrary
     {
         new()
         {
+            GroundTexture = "desert",
             Id = "sunset_speedway",
             Name = "Sunset Speedway",
             Description = "Flat-out oval. Draft, drift, repeat.",
@@ -31,6 +32,7 @@ public static class TrackLibrary
         },
         new()
         {
+            GroundTexture = "grass",
             Id = "pine_hills",
             Name = "Pine Hills",
             Description = "Rolling forest roads with climbs and dips.",
@@ -57,6 +59,7 @@ public static class TrackLibrary
         },
         new()
         {
+            GroundTexture = "rocky",
             Id = "crater_loop",
             Name = "Crater Loop",
             Description = "Elevated ring around an old impact crater.",

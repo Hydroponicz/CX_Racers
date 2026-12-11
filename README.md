@@ -41,6 +41,11 @@ Items can be turned off in Settings → Race.
 Main menu → **track vote** (chat votes, streamer can override) → race (3-2-1-GO, laps, AI,
 boost pads, ramps, item boxes, chat chaos votes, viewer karts) → results → back to the track vote.
 
+### Picking your racer
+
+Main menu → **Your racer** opens a racer select screen: a spinning preview of each racer's kart and
+driver, their stats and signature item. Pick one and you drive it (under your own name).
+
 ### Auto mode (AFK)
 
 Main menu → **Auto mode** lets races run by themselves while you're away. Every seat is an AI or a

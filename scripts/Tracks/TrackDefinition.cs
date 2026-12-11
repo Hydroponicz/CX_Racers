@@ -33,6 +33,8 @@ public sealed class TrackDefinition
 
     public Color RoadColor = new("3a3d46");
     public Color GroundColor = new("4f8a3c");
+    /// <summary>Folder under art/textures/ for the ground (grass, desert, rocky); empty = procedural.</summary>
+    public string GroundTexture = "";
     public Color WallColor = new("e8e8e8");
     public Color SkyTop = new("3a78c9");
     public Color SkyHorizon = new("b9d6f2");

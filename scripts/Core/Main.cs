@@ -55,6 +55,7 @@ public partial class Main : Node
         }
 
         if (screen == "settings") ShowSettings();
+        else if (screen == "racers") ShowRacerSelect();
         else if (screen == "vote") ShowMapVote();
         else if (screen.StartsWith("race")) StartRace(TrackLibrary.Get(screen.Contains(':') ? screen[(screen.IndexOf(':') + 1)..] : ""));
         else if (Game.Instance.AutoMode) StartAutoMode();
@@ -92,6 +93,7 @@ public partial class Main : Node
         menu.PlayPressed += ShowMapVote;
         menu.QuickRacePressed += () => StartRace(TrackLibrary.All[Game.Instance.Rng.Next(TrackLibrary.All.Count)]);
         menu.SettingsPressed += ShowSettings;
+        menu.RacerPressed += ShowRacerSelect;
         menu.QuitPressed += () => GetTree().Quit();
         Swap(menu);
     }
@@ -102,6 +104,13 @@ public partial class Main : Node
         Game.Instance.AutoMode = true;
         StreamHub.Instance.Announce("🤖 Auto mode is on: races run by themselves and the camera follows the action. Type !join to drive a kart!");
         ShowMapVote();
+    }
+
+    private void ShowRacerSelect()
+    {
+        var select = new RacerSelect();
+        select.Closed += ShowMainMenu;
+        Swap(select);
     }
 
     private void ShowSettings()
