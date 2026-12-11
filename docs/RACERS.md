@@ -33,10 +33,15 @@ driver. It is scaled to about 1.2 m tall and centred on the seat whatever size i
 so a Meshy export works as it comes. Open the project in the Godot editor once so it imports the
 file.
 
+**Formats:** `.glb`, `.gltf`, `.fbx` or `.obj` all work (also `.tscn`). For `.obj`, copy the
+`.mtl` file and the texture images next to it with the same names Meshy gave them, or the model
+comes in grey. `.fbx` keeps textures more reliably than `.obj` if you have both.
+
 - **Just a character**: `art/racers/<id>.glb`. Best as a seated pose. A standing model works but
   will poke out of the kart; Meshy's rigging/animation tools can pose it seated first.
-- **Character in their own kart**: `art/racers/<id>_kart.glb`. Replaces the whole kart and is
-  scaled to 2.4 m long. A mesh named `Body` gets the racer's paint colour; nodes named `Wheel*`
+- **Their own kart**: `art/racers/<id>_kart.glb`. Replaces the whole kart and is
+  scaled to 2.4 m long. If there is also an `art/racers/<id>.glb` character, it is seated in this
+  kart, so a character and a kart can be separate files. A mesh named `Body` gets the racer's paint colour; nodes named `Wheel*`
   spin (names with `Front` also steer).
 - **Facing the wrong way?** Change `modelYaw` (try 0, 90 or -90).
 - Keep models light: a few thousand triangles per racer is plenty for 12 karts on screen.

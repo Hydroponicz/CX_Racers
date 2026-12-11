@@ -44,7 +44,7 @@ public partial class KartModel : Node3D
             model.BuildPlaceholder(color);
         }
 
-        var driver = racerId == null || racerKart != null ? null : LoadArt(RacerArtFolder + racerId);
+        var driver = racerId == null ? null : LoadArt(RacerArtFolder + racerId); // also seated in a custom kart
         if (driver != null)
         {
             foreach (var part in model._placeholderDriver) part.Visible = false;
@@ -56,10 +56,17 @@ public partial class KartModel : Node3D
 
     private static Node3D LoadArt(string pathWithoutExtension)
     {
-        foreach (var ext in new[] { ".tscn", ".glb", ".gltf" })
+        foreach (var ext in new[] { ".tscn", ".glb", ".gltf", ".fbx", ".obj" })
         {
             string path = pathWithoutExtension + ext;
-            if (ResourceLoader.Exists(path) && GD.Load<PackedScene>(path)?.Instantiate() is Node3D node) return node;
+            if (!ResourceLoader.Exists(path)) continue;
+            switch (GD.Load(path))
+            {
+                case PackedScene scene when scene.Instantiate() is Node3D node:
+                    return node;
+                case Mesh mesh: // Godot imports .obj (with its .mtl and textures) as a plain mesh
+                    return new MeshInstance3D { Name = "Art", Mesh = mesh };
+            }
         }
         return null;
     }

@@ -24,6 +24,7 @@ public partial class Main : Node
         // --screenshot-delay=6   seconds before the screenshot (default 2).
         // --screenshot-count=8 --screenshot-interval=1.5   several shots: name_0.png, name_1.png …
         // --autopilot            the AI drives your kart (for testing).
+        // --racer=<id>           drive that roster racer (to check a model).
         // --auto                 auto mode (AFK): no human driver, director camera, races loop.
         // --give=HypeRocket      give your kart this item at GO (see ItemKind).
         // --laps=1               race length for this run (not saved).
@@ -45,6 +46,7 @@ public partial class Main : Node
             }
             else if (arg == "--autopilot") RaceManager.DevAutopilot = true;
             else if (arg == "--auto") Game.Instance.AutoMode = true;
+            else if (arg.StartsWith("--racer=")) Game.Instance.Settings.PlayerRacer = arg[8..];
             else if (arg.StartsWith("--laps=")) Game.Instance.Settings.Laps = int.Parse(arg[7..]);
             else if (arg.StartsWith("--give=") && Enum.TryParse<Race.Items.ItemKind>(arg[7..], true, out var item)) RaceManager.DevGiveItem = item;
             else if (arg.StartsWith("--join="))

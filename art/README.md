@@ -7,8 +7,8 @@ Anything missing falls back to the built-in placeholder.
 |---|---|
 | `art/karts/kart.tscn` | The kart model used by every racer |
 | `art/tracks/<track_id>.tscn` | A whole track (road, scenery, lighting) |
-| `art/racers/<racer_id>.glb` (or `.tscn`) | A roster racer's driver, sat in the kart and scaled to fit (see `docs/RACERS.md`) |
-| `art/racers/<racer_id>_kart.glb` (or `.tscn`) | A roster racer's whole kart, driver included |
+| `art/racers/<racer_id>.glb` (or `.fbx`, `.obj`, `.tscn`) | A roster racer's driver, sat in the kart and scaled to fit (see `docs/RACERS.md`) |
+| `art/racers/<racer_id>_kart.glb` (or `.fbx`, `.obj`, `.tscn`) | A roster racer's own kart; their character file, if any, is seated in it |
 | `art/audio/sfx/<name>.ogg` (or `.wav`/`.mp3`) | One sound effect (names below) |
 
 See `docs/ART_PIPELINE.md` for the node names each scene needs.
