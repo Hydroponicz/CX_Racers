@@ -37,8 +37,10 @@ file.
 `.mtl` file and the texture images next to it with the same names Meshy gave them, or the model
 comes in grey. `.fbx` keeps textures more reliably than `.obj` if you have both.
 
-- **Just a character**: `art/racers/<id>.glb`. Best as a seated pose. A standing model works but
-  will poke out of the kart; Meshy's rigging/animation tools can pose it seated first.
+- **Just a character**: `art/racers/<id>.glb`. **Rig it in Meshy** (the "animate" export): the game
+  finds the skeleton and bends it into a driving pose itself (legs forward, hands on the wheel),
+  then sits the hips on the seat. An unrigged model is scaled to fit the seat as it is, so a
+  standing one pokes out of the kart.
 - **Their own kart**: `art/racers/<id>_kart.glb`. Replaces the whole kart and is
   scaled to 2.4 m long. If there is also an `art/racers/<id>.glb` character, it is seated in this
   kart, so a character and a kart can be separate files. A mesh named `Body` gets the racer's paint colour; nodes named `Wheel*`

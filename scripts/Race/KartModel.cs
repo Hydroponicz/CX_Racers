@@ -48,7 +48,9 @@ public partial class KartModel : Node3D
         if (driver != null)
         {
             foreach (var part in model._placeholderDriver) part.Visible = false;
-            model.AddChild(Fit(driver, modelYaw, length: null, height: 1.2f, basePosition: new Vector3(0, 0.62f, 0.25f)));
+            model.AddChild(SeatedPose.Apply(driver) is { } hips
+                ? FitSeated(driver, modelYaw, hips)
+                : Fit(driver, modelYaw, length: null, height: 1.2f, basePosition: new Vector3(0, 0.62f, 0.25f)));
         }
         model.BuildEffects();
         return model;
@@ -89,6 +91,25 @@ public partial class KartModel : Node3D
         holder.Scale = Vector3.One * scale;
         var bottomCentre = new Vector3(box.GetCenter().X, box.Position.Y, box.GetCenter().Z);
         holder.Position = basePosition - bottomCentre * scale;
+        return holder;
+    }
+
+    /// <summary>Standing height a rigged driver is scaled to, and where its hips go once seated.</summary>
+    public const float DriverStandingHeight = 1.6f;
+    public static readonly Vector3 SeatHips = new(0, 0.72f, 0.3f);
+
+    /// <summary>A rigged driver posed by <see cref="SeatedPose"/>: scaled by standing height, hips on the seat.</summary>
+    private static Node3D FitSeated(Node3D art, float yawDegrees, Vector3 hips)
+    {
+        var holder = new Node3D { Name = "Fitted" + art.Name };
+        var turned = new Node3D { RotationDegrees = new Vector3(0, yawDegrees, 0) };
+        holder.AddChild(turned);
+        turned.AddChild(art);
+
+        var box = BoundsOf(art, turned.Transform * art.Transform); // rest pose: standing height
+        float scale = DriverStandingHeight / Mathf.Max(box.Size.Y, 0.001f);
+        holder.Scale = Vector3.One * scale;
+        holder.Position = SeatHips - (turned.Transform * art.Transform * hips) * scale;
         return holder;
     }
 
