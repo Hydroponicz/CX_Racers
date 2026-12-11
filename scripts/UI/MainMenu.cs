@@ -44,7 +44,9 @@ public partial class MainMenu : Control
 
         _status = UiKit.Label("", 22, Colors.White, HorizontalAlignment.Center);
         column.AddChild(_status);
-        column.AddChild(UiKit.Label("Drive: WASD / arrows / stick   Drift: Shift or Space   Respawn: R   Look back: C   Pause: Esc",
+        column.AddChild(UiKit.Label("Keyboard: WASD / arrows drive   Shift/Space drift   E item   R respawn   C look back   Esc pause",
+            18, new Color("868e96"), HorizontalAlignment.Center));
+        column.AddChild(UiKit.Label("Controller: A / RT gas   B / LT brake   RB drift   X / LB item   Y look back   Back respawn   Start pause",
             18, new Color("868e96"), HorizontalAlignment.Center));
 
         StreamHub.Instance.SourceStateChanged += OnSourceState;

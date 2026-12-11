@@ -22,6 +22,7 @@ public static class SfxSynth
         ["lag"] = false, ["donation"] = false, ["jump"] = false, ["land"] = false, ["trick"] = false,
         ["ad_break"] = false, ["throw"] = false, ["emote"] = false,
         ["count"] = false, ["go"] = false, ["finish"] = false, ["level_up"] = false, ["click"] = false,
+        ["drift_spark"] = false, ["mini_turbo"] = false,
     };
 
     public static float[] Make(string name)
@@ -39,6 +40,8 @@ public static class SfxSynth
         "roulette" => Tone(1400, 0.035f, Square, 0.25f),
         "item_get" => Arpeggio([784, 988, 1319], 0.07f, Triangle, 0.45f, tail: 0.15f),
         "boost" => Whoosh(0.7f, 300, 3200, 0.7f),
+        "drift_spark" => Arpeggio([1568, 2349], 0.035f, Triangle, 0.35f, tail: 0.12f), // pitched up per tier
+        "mini_turbo" => Whoosh(0.45f, 500, 4800, 0.8f),
         "rocket" => Rocket(),
         "explosion" => Explosion(),
         "spin" => Slide(900, 250, 0.5f, Square, 0.25f, vibrato: 18),

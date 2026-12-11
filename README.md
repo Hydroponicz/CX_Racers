@@ -12,10 +12,22 @@ All visuals are code-built placeholders until the real art lands (see [`art/`](a
 2. Open `project.godot` in Godot. The first time, click **Build** (top right) or press Alt+B.
 3. Press F5.
 
-Controls: WASD/arrows or a gamepad · **Hop / drift**: tap Shift/Space (right shoulder) to hop;
-hold it while turning to drift, then release for a mini-turbo (blue → orange → purple sparks) ·
-**Trick**: tap hop in the air after a ramp, land it for a boost · **Use item**: E / Ctrl / Enter
-(left shoulder) · **Respawn**: R · **Look back**: C · **Pause**: Esc.
+| Action | Keyboard | Controller (Xbox / PlayStation) |
+|---|---|---|
+| Accelerate | W / ↑ | A / RT (Cross / R2) |
+| Brake & reverse | S / ↓ | B / LT (Circle / L2) |
+| Steer | A D / ← → | Left stick / D-pad |
+| Hop & drift | Shift / Space | RB (R1) |
+| Use item | E / Ctrl / Enter | X / LB (Square / L1) |
+| Look back | C | Y (Triangle) |
+| Respawn | R | Back / Select |
+| Pause | Esc | Start |
+
+**Drifting:** tap hop, and hold it while steering as you land to start a drift. The kart swings
+out and slides; steer *into* the turn to tighten the line and charge faster, *out* to widen it.
+Sparks go **blue → orange → purple**, each with a chime and a rumble; let go for a mini-turbo
+(longer and faster the hotter the sparks). **Tricks:** tap hop in the air after a ramp, land it
+for a boost.
 
 ### Items
 

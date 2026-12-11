@@ -140,6 +140,14 @@ public partial class RaceManager : Node3D
             kart.RespawnRequested += RespawnKart;
             kart.ItemUsed += UseItem;
             kart.Landed += (k, impact) => { if (k == Focus && impact > 8f) _camera.AddShake(Mathf.Clamp(impact / 40f, 0.1f, 0.5f)); };
+            kart.MiniTurbo += (k, tier) =>
+            {
+                if (k != Focus) return;
+                _camera.Punch(4f + tier * 3f);
+                _camera.AddShake(0.08f * tier);
+                if (tier == 3 && k.IsPlayer) Hud.Flash("ULTRA TURBO!", new Color("da77f2"), 0.9);
+                _director?.Notify(k, 0.5f * tier);
+            };
             kart.TrickLanded += k =>
             {
                 _director?.Notify(k, 2f);

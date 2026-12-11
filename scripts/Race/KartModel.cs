@@ -15,7 +15,9 @@ public partial class KartModel : Node3D
     private readonly List<Node3D> _wheels = new();
     private readonly List<Node3D> _frontWheels = new();
     private Node3D _flame;
-    private readonly List<MeshInstance3D> _sparks = new();
+    private readonly List<CpuParticles3D> _sparkEmitters = new();
+    private readonly List<CpuParticles3D> _smoke = new();
+    private CpuParticles3D _burst;
     private StandardMaterial3D _sparkMaterial;
     private float _wheelSpin;
     private StandardMaterial3D _paint;
@@ -199,18 +201,89 @@ public partial class KartModel : Node3D
         };
         AddChild(_flame);
 
+        // Soft round puff: a radial white-to-clear gradient.
+        var puffGradient = new Gradient();
+        puffGradient.SetColor(0, Colors.White);
+        puffGradient.SetColor(1, new Color(1, 1, 1, 0));
+        var puff = new GradientTexture2D
+        {
+            Gradient = puffGradient, Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(1f, 0.5f),
+        };
         _sparkMaterial = new StandardMaterial3D
         {
-            EmissionEnabled = true,
+            AlbedoTexture = puff,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            EmissionEnergyMultiplier = 3f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BlendMode = BaseMaterial3D.BlendModeEnum.Add, // glowing streaks
+            VertexColorUseAsAlbedo = true,
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles,
         };
-        foreach (float x in new[] { -0.8f, 0.8f })
+        var sparkMesh = new QuadMesh { Size = new Vector2(0.14f, 0.34f), Material = _sparkMaterial };
+        var smokeMat = new StandardMaterial3D
         {
-            var spark = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.16f, Height = 0.32f, Material = _sparkMaterial }, Position = new Vector3(x, 0.15f, 0.95f), Visible = false };
-            AddChild(spark);
-            _sparks.Add(spark);
+            AlbedoTexture = puff,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            VertexColorUseAsAlbedo = true,
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles,
+        };
+        var smokeFade = new Gradient();
+        smokeFade.SetColor(0, new Color(0.85f, 0.85f, 0.85f, 0.35f));
+        smokeFade.SetColor(1, new Color(0.9f, 0.9f, 0.9f, 0f));
+        var sparkFade = new Gradient();
+        sparkFade.SetColor(0, Colors.White);
+        sparkFade.SetColor(1, new Color(1, 1, 1, 0));
+
+        foreach (float x in new[] { -0.75f, 0.75f })
+        {
+            // Sparks spraying back from each rear wheel; colour set per tier.
+            var sparks = new CpuParticles3D
+            {
+                Emitting = false, Amount = 50, Lifetime = 0.3f, LocalCoords = false,
+                Mesh = sparkMesh, Position = new Vector3(x, 0.12f, 1.0f),
+                Direction = new Vector3(0, 0.5f, 1), Spread = 22f,
+                InitialVelocityMin = 2f, InitialVelocityMax = 5f, Gravity = new Vector3(0, -12f, 0),
+                ScaleAmountMin = 0.6f, ScaleAmountMax = 1.3f, ColorRamp = sparkFade,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            AddChild(sparks);
+            _sparkEmitters.Add(sparks);
+
+            // Tyre smoke whenever the kart is sliding.
+            var smoke = new CpuParticles3D
+            {
+                Emitting = false, Amount = 18, Lifetime = 0.9f, LocalCoords = false,
+                Mesh = new QuadMesh { Size = new Vector2(0.6f, 0.6f), Material = smokeMat },
+                Position = new Vector3(x, 0.2f, 1.0f), Direction = new Vector3(0, 1, 0.5f), Spread = 40f,
+                InitialVelocityMin = 0.4f, InitialVelocityMax = 1.2f, Gravity = new Vector3(0, 0.6f, 0),
+                ScaleAmountMin = 0.6f, ScaleAmountMax = 1.6f, ColorRamp = smokeFade,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            AddChild(smoke);
+            _smoke.Add(smoke);
         }
+
+        // One-shot burst when a new spark colour is reached or a mini-turbo fires.
+        _burst = new CpuParticles3D
+        {
+            Emitting = false, OneShot = true, Explosiveness = 1f, Amount = 36, Lifetime = 0.45f, LocalCoords = false,
+            Mesh = sparkMesh, Position = new Vector3(0, 0.3f, 1.0f), Direction = new Vector3(0, 0.5f, 1), Spread = 80f,
+            InitialVelocityMin = 5f, InitialVelocityMax = 11f, Gravity = new Vector3(0, -10f, 0),
+            ScaleAmountMin = 1f, ScaleAmountMax = 2f, ColorRamp = sparkFade,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_burst);
+    }
+
+    private static Color TierColor(int tier) => tier switch { 1 => new Color("4dabf7"), 2 => new Color("ff922b"), _ => new Color("da77f2") };
+
+    /// <summary>A burst of sparks in the tier's colour (new tier reached, or mini-turbo fired).</summary>
+    public void SparkBurst(int tier)
+    {
+        if (_burst == null) return;
+        _burst.Color = TierColor(tier);
+        _burst.Restart();
     }
 
     /// <summary>Repaints the kart body (viewers pick colours with !color).</summary>
@@ -230,17 +303,17 @@ public partial class KartModel : Node3D
         if (boosting) _flame.Scale = new Vector3(1, 1, 1) * (0.85f + 0.3f * GD.Randf());
 
         bool showSparks = drifting && driftTier > 0;
-        foreach (var s in _sparks)
+        var c = TierColor(driftTier);
+        foreach (var e in _sparkEmitters)
         {
-            s.Visible = showSparks;
-            if (showSparks) s.Scale = Vector3.One * (0.6f + 0.8f * GD.Randf());
+            e.Emitting = showSparks;
+            if (showSparks)
+            {
+                e.Color = c;
+                e.InitialVelocityMax = 3.5f + driftTier * 1.5f; // hotter sparks fly further
+            }
         }
-        if (showSparks)
-        {
-            var c = driftTier switch { 1 => new Color("4dabf7"), 2 => new Color("ff922b"), _ => new Color("da77f2") };
-            _sparkMaterial.AlbedoColor = c;
-            _sparkMaterial.Emission = c;
-        }
+        foreach (var smoke in _smoke) smoke.Emitting = drifting;
     }
 
     private void Box(Vector3 size, Vector3 pos, Material mat) =>

@@ -29,6 +29,10 @@ public partial class ChaseCamera : Camera3D
     /// <summary>Add camera shake (0..1). Shake falls off on its own.</summary>
     public void AddShake(float amount) => _trauma = Mathf.Min(1f, _trauma + amount);
 
+    private float _fovKick;
+    /// <summary>A quick widen of the view (mini-turbos) that settles back by itself.</summary>
+    public void Punch(float degrees) => _fovKick = Mathf.Max(_fovKick, degrees);
+
     public override void _Process(double delta)
     {
         if (Target == null || !IsInstanceValid(Target)) return;
@@ -65,6 +69,7 @@ public partial class ChaseCamera : Camera3D
 
         float speedRatio = Mathf.Clamp(Mathf.Abs(Target.Speed) / Target.MaxSpeed, 0, 1.5f);
         float targetFov = 70 + speedRatio * 10 + (Target.IsBoosting ? 8 : 0);
-        Fov = Mathf.Lerp(Fov, targetFov, 1f - Mathf.Exp(-4f * dt));
+        Fov = Mathf.Lerp(Fov, targetFov, 1f - Mathf.Exp(-4f * dt)) + _fovKick * 0.25f;
+        _fovKick = Mathf.Max(0, _fovKick - dt * 20f);
     }
 }

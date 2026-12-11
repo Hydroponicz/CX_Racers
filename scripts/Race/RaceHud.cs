@@ -169,6 +169,9 @@ public partial class RaceHud : CanvasLayer
             player.DriftTier switch { 1 => new Color("4dabf7"), 2 => new Color("ff922b"), _ => new Color("da77f2") });
     }
 
+    /// <summary>The use-item button to show: X with a controller plugged in, E on keyboard.</summary>
+    private static string ItemButton => Input.GetConnectedJoypads().Count > 0 ? "X" : "E";
+
     public void SetItem(Kart player)
     {
         var kind = player.RouletteSpinning ? player.RouletteShowing : player.HeldItem;
@@ -182,7 +185,7 @@ public partial class RaceHud : CanvasLayer
         var info = ItemCatalog.Get(kind);
         _itemIcon.Text = info?.Icon ?? "";
         _itemName.Text = info == null ? "" : spinning ? "..." :
-            info.Kind == ItemKind.TripleNitro ? $"Nitro x{player.ItemUses}  [E]" : $"{info.Name}  [E]";
+            info.Kind == ItemKind.TripleNitro ? $"Nitro x{player.ItemUses}  [{ItemButton}]" : $"{info.Name}  [{ItemButton}]";
         var color = info == null ? new Color(1, 1, 1, 0.35f) : new Color(info.ColorHex);
         _itemIcon.AddThemeColorOverride("font_color", color.Lightened(0.25f));
         _itemStyle.BorderColor = info == null ? new Color(1, 1, 1, 0.35f) : color.Lightened(0.2f);

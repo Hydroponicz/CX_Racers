@@ -17,15 +17,18 @@ public static class InputSetup
 
     public static void RegisterActions()
     {
+        // Controller layout (Xbox names; PlayStation: A=Cross, B=Circle, X=Square, Y=Triangle):
+        //   A / RT accelerate   B / LT brake & reverse   RB drift & hop & tricks
+        //   X / LB use item     Y look back              Back/Select respawn   Start pause
         Add(Accelerate, keys: [Key.W, Key.Up], buttons: [JoyButton.A], axis: (JoyAxis.TriggerRight, 1f));
-        Add(Brake, keys: [Key.S, Key.Down], buttons: [JoyButton.X], axis: (JoyAxis.TriggerLeft, 1f));
+        Add(Brake, keys: [Key.S, Key.Down], buttons: [JoyButton.B], axis: (JoyAxis.TriggerLeft, 1f));
         Add(SteerLeft, keys: [Key.A, Key.Left], buttons: [JoyButton.DpadLeft], axis: (JoyAxis.LeftX, -1f));
         Add(SteerRight, keys: [Key.D, Key.Right], buttons: [JoyButton.DpadRight], axis: (JoyAxis.LeftX, 1f));
         Add(Drift, keys: [Key.Shift, Key.Space], buttons: [JoyButton.RightShoulder]);
-        Add(UseItem, keys: [Key.E, Key.Ctrl, Key.Enter], buttons: [JoyButton.LeftShoulder]);
-        Add(Respawn, keys: [Key.R], buttons: [JoyButton.Y]);
+        Add(UseItem, keys: [Key.E, Key.Ctrl, Key.Enter], buttons: [JoyButton.X, JoyButton.LeftShoulder]);
+        Add(Respawn, keys: [Key.R], buttons: [JoyButton.Back]);
         Add(Pause, keys: [Key.Escape, Key.P], buttons: [JoyButton.Start]);
-        Add(LookBack, keys: [Key.C], buttons: [JoyButton.B]);
+        Add(LookBack, keys: [Key.C], buttons: [JoyButton.Y]);
     }
 
     private static void Add(string action, Key[] keys, JoyButton[] buttons, (JoyAxis Axis, float Dir)? axis = null)

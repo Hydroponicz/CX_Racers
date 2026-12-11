@@ -31,12 +31,16 @@ public sealed class AiController : IKartController
     private double _laneTimer;
     private double _itemHold = -1;
     private bool _usePulse;
+    private bool _drifting;
+    private double _driftGrace;
+    private readonly float _driftSkill; // how keen this driver is to drift corners
 
     public AiController(TrackBuilder track, Random rng)
     {
         _track = track;
         _rng = rng;
         _lane = _laneTarget = (float)(_rng.NextDouble() * 2 - 1) * 0.4f;
+        _driftSkill = 0.45f + (float)_rng.NextDouble() * 0.5f;
     }
 
     public KartInput GetInput(Kart kart, double delta)
@@ -62,13 +66,32 @@ public sealed class AiController : IKartController
         if (cornerAngle > 0.5f && speed > kart.TopSpeed * 0.78f) throttle = 0f;
         if (cornerAngle > 0.95f && speed > kart.TopSpeed * 0.55f) throttle = -0.6f;
 
+        float steer = Mathf.Clamp(steerAngle * 2.4f, -1f, 1f);
+
+        // Drift the bigger corners: start into a bend at speed, let go when it straightens out
+        // or the line needs steering the other way (that fires the mini-turbo, like a person would).
+        if (!_drifting)
+        {
+            if (!kart.IsAirborne && cornerAngle > 0.38f && speed > 17f && Mathf.Abs(steer) > 0.45f
+                && _rng.NextDouble() < _driftSkill * delta * 4)
+                _drifting = true;
+        }
+        else if (cornerAngle < 0.15f || kart.IsSpinning || speed < 9f
+                 || (kart.IsDrifting && steer * kart.DriftDirection < -0.5f)
+                 || (!kart.IsDrifting && kart.DriftTier == 0 && !kart.IsAirborne && _driftGrace <= 0))
+        {
+            _drifting = false;
+        }
+        _driftGrace = _drifting ? _driftGrace - delta : 0.4;
+        if (_drifting) throttle = Mathf.Max(throttle, 0.6f); // keep the power on through the slide
+
         return new KartInput
         {
             Throttle = throttle,
-            Steer = Mathf.Clamp(steerAngle * 2.4f, -1f, 1f),
+            Steer = steer,
             UseItem = DecideItem(kart, delta, cornerAngle),
             // Trick off ramps now and then, so the pack looks alive.
-            Drift = kart.IsAirborne && kart.AirTime > 0.15f && _rng.NextDouble() < 0.05,
+            Drift = _drifting || (kart.IsAirborne && kart.AirTime > 0.15f && _rng.NextDouble() < 0.05),
         };
     }
 

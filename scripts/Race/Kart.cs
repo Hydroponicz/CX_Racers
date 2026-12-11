@@ -71,11 +71,17 @@ public partial class Kart : CharacterBody3D
     public event Action<Kart, float> Landed;
     /// <summary>Raised when the kart lands a trick.</summary>
     public event Action<Kart> TrickLanded;
+    /// <summary>A drift reached a new spark colour (1 blue, 2 orange, 3 purple).</summary>
+    public event Action<Kart, int> DriftTierReached;
+    /// <summary>A drift was released with sparks: the mini-turbo fired (tier 1-3).</summary>
+    public event Action<Kart, int> MiniTurbo;
 
     public float Speed => _speed;
     public float TopSpeed => MaxSpeed * SpeedMultiplier * (_lagTimer > 0 ? _lagFactor : 1f);
     public bool IsBoosting => _boostTimer > 0;
     public bool IsDrifting => _drifting;
+    /// <summary>+1 drifting right, -1 left (only meaningful while drifting).</summary>
+    public float DriftDirection => _driftDir;
     public bool IsSpinning => _spinTimer > 0;
     public int DriftTier => !_drifting ? 0 : _driftCharge > 2.6f ? 3 : _driftCharge > 1.5f ? 2 : _driftCharge > 0.7f ? 1 : 0;
     public bool IsShielded => _shieldTimer > 0;
@@ -90,6 +96,8 @@ public partial class Kart : CharacterBody3D
     private float _pendingHop;
     private Vector3 _bump;
     private float _boostTimer;
+    private int _lastDriftTier;
+    private float _driftAngle; // visual slide angle, eased
     private float _spinTimer;
     private float _spinAngle;
     private bool _drifting;
@@ -287,7 +295,8 @@ public partial class Kart : CharacterBody3D
 
         // Steering.
         float steer = input.Steer;
-        if (_drifting) steer = _driftDir * Mathf.Lerp(0.35f, 1.25f, (input.Steer * _driftDir + 1f) / 2f);
+        // In a drift the turn is locked one way: steering in tightens it, steering out widens it.
+        if (_drifting) steer = _driftDir * Mathf.Lerp(0.3f, 1.35f, DriftInward(input.Steer));
         float grip = Mathf.Clamp(Mathf.Abs(_speed) / 8f, 0f, 1f) * (grounded ? 1f : 0.6f);
         float direction = _speed < -0.1f ? -1f : 1f;
         if (IsSpinning)
@@ -309,6 +318,12 @@ public partial class Kart : CharacterBody3D
         if (grounded)
         {
             velocity = forward.Slide(floorNormal).Normalized() * _speed - floorNormal * 1.5f;
+            if (_drifting)
+            {
+                // The back steps out: a little sideways slide away from the turn, less when steering in hard.
+                var right = new Vector3(GlobalBasis.X.X, 0, GlobalBasis.X.Z).Normalized();
+                velocity += right * -_driftDir * _speed * Mathf.Lerp(0.16f, 0.06f, DriftInward(input.Steer));
+            }
             _verticalSpeed = 0;
         }
         else
@@ -426,10 +441,14 @@ public partial class Kart : CharacterBody3D
         }
     }
 
+    /// <summary>0 = steering out of the drift, 0.5 = straight, 1 = steering hard into it.</summary>
+    private float DriftInward(float steer) => (steer * _driftDir + 1f) / 2f;
+
     private void UpdateDrift(KartInput input, bool grounded, float dt)
     {
         if (!_drifting)
         {
+            _lastDriftTier = 0;
             if (input.Drift && grounded && Mathf.Abs(input.Steer) > 0.3f && _speed > 10f)
             {
                 _drifting = true;
@@ -443,11 +462,42 @@ public partial class Kart : CharacterBody3D
         {
             int tier = DriftTier;
             _drifting = false;
-            if (tier > 0) Boost(tier switch { 1 => 0.5f, 2 => 0.9f, _ => 1.4f });
+            _lastDriftTier = 0;
+            if (tier > 0) FireMiniTurbo(tier);
             return;
         }
-        // Steering into the drift charges faster.
-        _driftCharge += dt * (0.7f + 0.6f * Mathf.Max(0, input.Steer * _driftDir));
+        if (!grounded) return; // sparks only charge with tyres on the road
+        // Steering into the drift charges faster; steering out still charges, slowly.
+        _driftCharge += dt * (0.55f + 0.9f * DriftInward(input.Steer));
+
+        int now = DriftTier;
+        if (now > _lastDriftTier)
+        {
+            _lastDriftTier = now;
+            _model.SparkBurst(now);
+            Sfx.PlayAt(this, "drift_spark", GlobalPosition, IsPlayer ? -6f : -18f, 0.9f + now * 0.18f);
+            Rumble(0.25f + now * 0.15f, 0.1f * now, 0.12f);
+            DriftTierReached?.Invoke(this, now);
+        }
+    }
+
+    /// <summary>Releasing a charged drift: a speed kick on top of a boost, longer for hotter sparks.</summary>
+    private void FireMiniTurbo(int tier)
+    {
+        Boost(tier switch { 1 => 0.6f, 2 => 1.0f, _ => 1.6f });
+        _speed = Mathf.Max(_speed, TopSpeed * (1.06f + 0.06f * tier));
+        _model.SparkBurst(tier);
+        Sfx.PlayAt(this, "mini_turbo", GlobalPosition, IsPlayer ? -4f : -16f, 0.9f + tier * 0.1f);
+        Rumble(0.3f + tier * 0.15f, 0.25f + tier * 0.2f, 0.15f + tier * 0.08f);
+        MiniTurbo?.Invoke(this, tier);
+    }
+
+    /// <summary>Controller rumble for the player's kart (does nothing without a pad).</summary>
+    public void Rumble(float weak, float strong, float seconds)
+    {
+        if (!IsPlayer || Controller is not PlayerController) return;
+        foreach (int pad in Input.GetConnectedJoypads())
+            Input.StartJoyVibration(pad, Mathf.Clamp(weak, 0, 1), Mathf.Clamp(strong, 0, 1), seconds);
     }
 
     private void HandleCollisions(Vector3 forward)
@@ -485,7 +535,10 @@ public partial class Kart : CharacterBody3D
     {
         _steerVisual = Mathf.Lerp(_steerVisual, steer, 1f - Mathf.Exp(-10f * dt));
         var localUp = (GlobalBasis.Inverse() * floorNormal).Normalized();
-        float driftYaw = _drifting ? -_driftDir * 0.4f : 0f;
+        // Swing the body out: wider when steering into the drift, like the back end is really sliding.
+        float targetAngle = _drifting ? -_driftDir * Mathf.Lerp(0.28f, 0.62f, DriftInward(steer)) : 0f;
+        _driftAngle = Mathf.Lerp(_driftAngle, targetAngle, 1f - Mathf.Exp(-(_drifting ? 9f : 6f) * dt));
+        float driftYaw = _driftAngle;
         float lean = -_steerVisual * Mathf.Clamp(_speed / MaxSpeed, 0, 1) * 0.08f;
         // Nose up on the way up, nose down on the way down.
         float pitch = _wasGrounded ? 0f : Mathf.Clamp(_verticalSpeed * 0.025f, -0.3f, 0.25f);

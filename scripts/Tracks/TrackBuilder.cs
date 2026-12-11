@@ -455,24 +455,43 @@ public partial class TrackBuilder : Node3D
         RampLips.Add(lip);
     }
 
+    /// <summary>
+    /// How far a kart flies off a ramp lip at full boost (~52 m), plus margin: item boxes in this
+    /// stretch would sit under the jump where nobody can reach them.
+    /// </summary>
+    public const float RampFlight = 62f;
+    public const float RampRunUp = 18f;
+
+    /// <summary>True when an item box row at <paramref name="offset"/> is reachable: not on a ramp's run-up or under its flight.</summary>
+    public bool ClearOfRamps(float offset)
+    {
+        foreach (float lip in RampOffsets)
+        {
+            float ahead = Mathf.PosMod(offset - lip, Length); // metres past the lip
+            if (ahead < RampFlight || ahead > Length - RampRunUp) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The nearest spot to <paramref name="offset"/> that is clear of ramps and boost pads (prefers just after a landing).</summary>
+    private float ClearSpotForBoxes(float offset)
+    {
+        var pads = new List<float> { 0f };
+        foreach (float f in Definition.BoostPads) pads.Add(f * Length);
+        bool Clear(float o) => ClearOfRamps(o) && !NearAny(o, pads, 20f);
+        for (float step = 0; step < Length / 2; step += 6f)
+        {
+            if (Clear(offset + step)) return Mathf.PosMod(offset + step, Length);
+            if (Clear(offset - step)) return Mathf.PosMod(offset - step, Length);
+        }
+        return offset;
+    }
+
     private void BuildItemBoxes()
     {
         var rows = new List<float>();
-        if (Definition.ItemBoxRows.Length > 0)
-        {
-            foreach (float f in Definition.ItemBoxRows) rows.Add(f * Length);
-        }
-        else
-        {
-            var taken = Occupied();
-            foreach (float frac in new[] { 0.18f, 0.5f, 0.8f })
-            {
-                // Nudge forward until clear of pads and ramps.
-                float o = frac * Length;
-                for (int tries = 0; tries < 12 && NearAny(o, taken, 25f); tries++) o += 12f;
-                rows.Add(o);
-            }
-        }
+        var wanted = Definition.ItemBoxRows.Length > 0 ? Definition.ItemBoxRows : [0.18f, 0.5f, 0.8f];
+        foreach (float frac in wanted) rows.Add(ClearSpotForBoxes(frac * Length));
 
         int count = HalfWidth > 8 ? 5 : 4;
         foreach (float offset in rows)
