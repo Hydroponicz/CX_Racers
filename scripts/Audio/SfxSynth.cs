@@ -23,6 +23,8 @@ public static class SfxSynth
         ["ad_break"] = false, ["throw"] = false, ["emote"] = false,
         ["count"] = false, ["go"] = false, ["finish"] = false, ["level_up"] = false, ["click"] = false,
         ["drift_spark"] = false, ["mini_turbo"] = false,
+        ["crossing_bell"] = false, ["train_horn"] = false, ["train"] = true, ["rumble"] = false,
+        ["geyser"] = false, ["whoosh"] = false,
     };
 
     public static float[] Make(string name)
@@ -42,6 +44,12 @@ public static class SfxSynth
         "boost" => Whoosh(0.7f, 300, 3200, 0.7f),
         "drift_spark" => Arpeggio([1568, 2349], 0.035f, Triangle, 0.35f, tail: 0.12f), // pitched up per tier
         "mini_turbo" => Whoosh(0.45f, 500, 4800, 0.8f),
+        "crossing_bell" => Bell(),
+        "train_horn" => Horn(),
+        "train" => Train(),
+        "rumble" => Rumble(1.6f),
+        "geyser" => Hiss(1.7f),
+        "whoosh" => Whoosh(0.5f, 200, 1400, 0.7f),
         "rocket" => Rocket(),
         "explosion" => Explosion(),
         "spin" => Slide(900, 250, 0.5f, Square, 0.25f, vibrato: 18),
@@ -330,6 +338,104 @@ public static class SfxSynth
             s[i] = s[i] * w + s[n - fade + i] * (1 - w);
         }
         Array.Resize(ref s, n - fade);
+        return s;
+    }
+
+    // ------------------------------------------------------------------ track hazards
+
+    /// <summary>One "ding" of a level-crossing bell: a struck metal tone with inharmonic partials.</summary>
+    private static float[] Bell()
+    {
+        var s = Buffer(0.5f);
+        for (int i = 0; i < s.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float v = Sine(t * 1250) + 0.5f * Sine(t * 1250 * 2.76) + 0.25f * Sine(t * 1250 * 5.4);
+            s[i] = v * (float)Math.Exp(-t * 7) * Math.Min(1f, t / 0.002f) * 0.32f;
+        }
+        return s;
+    }
+
+    /// <summary>A two-note air horn chord with a slow swell, like a diesel locomotive.</summary>
+    private static float[] Horn()
+    {
+        var s = Buffer(1.5f);
+        float lp = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float v = Saw(t * 311) + Saw(t * 370) + 0.6f * Saw(t * 466);
+            lp += 0.18f * (v - lp);
+            float env = Math.Min(1f, t / 0.08f) * Math.Min(1f, (1.5f - t) / 0.25f);
+            s[i] = lp * env * 0.22f;
+        }
+        return s;
+    }
+
+    /// <summary>Freight-train rumble with the clack of wheels over rail joints. Loops.</summary>
+    private static float[] Train()
+    {
+        var rng = new Random(31);
+        int n = SampleRate; // one second: two pairs of clacks
+        var s = new float[n];
+        float lp = 0, lp2 = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            lp += 0.04f * ((float)rng.NextDouble() * 2 - 1 - lp);
+            lp2 += 0.04f * (lp - lp2);
+            float clack = 0;
+            foreach (float at in new[] { 0.1f, 0.22f, 0.6f, 0.72f })
+            {
+                float d = t - at;
+                if (d >= 0 && d < 0.05f) clack += (float)Math.Exp(-d * 90) * Sine(d * 180) * 0.8f;
+            }
+            s[i] = lp2 * 9f + clack + Sine(t * 55) * 0.12f;
+        }
+        // Cross-fade the ends so the loop has no click.
+        int fade = 1200;
+        for (int i = 0; i < fade; i++)
+        {
+            float w = i / (float)fade;
+            s[i] = s[i] * w + s[n - fade + i] * (1 - w);
+        }
+        Array.Resize(ref s, n - fade);
+        return s;
+    }
+
+    /// <summary>Low, grinding rumble (rocks about to come down).</summary>
+    private static float[] Rumble(float seconds)
+    {
+        var rng = new Random(37);
+        var s = Buffer(seconds);
+        float lp = 0, lp2 = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            float t = i / (float)s.Length;
+            lp += 0.03f * ((float)rng.NextDouble() * 2 - 1 - lp);
+            lp2 += 0.03f * (lp - lp2);
+            float wobble = 0.7f + 0.3f * Sine(i * 7.0 / SampleRate);
+            s[i] = lp2 * 14f * wobble * (float)Math.Sin(Math.PI * t);
+        }
+        return s;
+    }
+
+    /// <summary>Steam hiss: bright noise that swells and fades.</summary>
+    private static float[] Hiss(float seconds)
+    {
+        var rng = new Random(41);
+        var s = Buffer(seconds);
+        float lp = 0, prev = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            float t = i / (float)s.Length;
+            float noise = (float)rng.NextDouble() * 2 - 1;
+            float hp = noise - prev; // crude high-pass: steam is all top end
+            prev = noise;
+            lp += 0.5f * (hp - lp);
+            float env = Math.Min(1f, t * 12f) * (1 - t) * (1 - t);
+            s[i] = lp * env * 0.6f;
+        }
         return s;
     }
 

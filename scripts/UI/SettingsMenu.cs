@@ -41,7 +41,7 @@ public partial class SettingsMenu : Control
         Section(left, "Race");
         var race = Grid(left);
         Text(race, "Your name", () => _s.PlayerName, v => _s.PlayerName = v);
-        Number(race, "Laps", 1, 20, () => _s.Laps, v => _s.Laps = v);
+        Number(race, "Laps (fewer on long tracks)", 1, 20, () => _s.Laps, v => _s.Laps = v);
         Number(race, "AI / viewer karts", 0, 11, () => _s.AiCount, v => _s.AiCount = v);
         RacerPicker(race);
         Check(race, "Roster racers as opponents", () => _s.RosterOpponents, v => _s.RosterOpponents = v);

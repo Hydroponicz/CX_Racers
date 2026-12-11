@@ -28,6 +28,7 @@ public partial class Main : Node
         // --auto                 auto mode (AFK): no human driver, director camera, races loop.
         // --give=HypeRocket      give your kart this item at GO (see ItemKind).
         // --laps=1               race length for this run (not saved).
+        // --check-tracks         check every built-in layout (overlaps, tight corners, hazard room) and quit.
         string screen = "menu", screenshot = "";
         double screenshotDelay = 2, screenshotInterval = 1;
         int screenshotCount = 1;
@@ -44,7 +45,15 @@ public partial class Main : Node
                 string line = arg[(colon + 1)..];
                 GetTree().CreateTimer(at, processAlways: true).Timeout += () => StreamHub.Instance.InjectLocal(line);
             }
+            else if (arg == "--check-tracks")
+            {
+                bool ok = TrackCheck.Run(out string report);
+                GD.Print(report);
+                GetTree().Quit(ok ? 0 : 1);
+                return;
+            }
             else if (arg == "--autopilot") RaceManager.DevAutopilot = true;
+            else if (arg.StartsWith("--hazard-cam=")) RaceManager.DevHazardCam = int.Parse(arg["--hazard-cam=".Length..]);
             else if (arg == "--auto") Game.Instance.AutoMode = true;
             else if (arg.StartsWith("--racer=")) Game.Instance.Settings.PlayerRacer = arg[8..];
             else if (arg.StartsWith("--laps=")) Game.Instance.Settings.Laps = int.Parse(arg[7..]);

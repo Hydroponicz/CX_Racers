@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using CXRacers.Race;
 using CXRacers.Race.Items;
+using CXRacers.Tracks.Hazards;
 using Godot;
 
 namespace CXRacers.Tracks;
@@ -34,6 +35,8 @@ public partial class TrackBuilder : Node3D
     public List<Area3D> RampLips { get; } = new();
     /// <summary>Lap offsets (metres) of the ramps, for the AI.</summary>
     public List<float> RampOffsets { get; } = new();
+    /// <summary>Trains, boulders, geysers and wrecking balls.</summary>
+    public List<Hazard> Hazards { get; } = new();
 
     public void Build(TrackDefinition def)
     {
@@ -46,10 +49,12 @@ public partial class TrackBuilder : Node3D
             Curve = MakeCurve(def.Points);
             Length = Curve.GetBakedLength();
             ComputeGroundY();
+            BuildHazards();
             BuildRoad();
             BuildStartLine();
             BuildScenery();
         }
+        if (usedArt) BuildHazards();
         BuildGround();
         BuildBoostPads();
         BuildRamps();
@@ -81,7 +86,7 @@ public partial class TrackBuilder : Node3D
         GroundY = Mathf.Min(-0.1f, minY - 0.3f);
     }
 
-    private static Curve3D MakeCurve(Vector3[] pts)
+    public static Curve3D MakeCurve(Vector3[] pts)
     {
         // Bezier handles of (next - prev) / 6 make the curve a uniform Catmull-Rom spline through every point.
         var curve = new Curve3D { BakeInterval = 0.5f };
@@ -201,7 +206,9 @@ public partial class TrackBuilder : Node3D
             }
 
             // Walls on both sides: inner face, top, and an outer skirt down to the ground (embankment look).
+            // At a level crossing the wall is left open so the train can pass; the collision stays.
             var wc = (i / 3) % 2 == 0 ? wallA : wallB;
+            bool gap = InWallGap((i + 0.5f) * step);
             foreach (float side in new[] { -1f, 1f })
             {
                 var ia = a.Pos + a.Right * wall * side;
@@ -211,13 +218,13 @@ public partial class TrackBuilder : Node3D
                 var up = Vector3.Up * wallHeight;
                 var down = Vector3.Up * -0.3f;
 
+                AddQuadTris(wallCollision, ia + down, ib + down, ib + up * 1.8f, ia + up * 1.8f);
+                if (gap) continue;
                 ColorQuad(walls, ia + down, ib + down, ib + up, ia + up, wc, -a.Right * side);
                 ColorQuad(walls, ia + up, ib + up, ob + up, oa + up, wc.Lightened(0.15f), Vector3.Up);
                 var ga = new Vector3(oa.X, Mathf.Min(groundY, oa.Y - 0.3f), oa.Z);
                 var gb = new Vector3(ob.X, Mathf.Min(groundY, ob.Y - 0.3f), ob.Z);
                 ColorQuad(walls, oa + up, ob + up, gb, ga, wc.Darkened(0.5f), a.Right * side);
-
-                AddQuadTris(wallCollision, ia + down, ib + down, ib + up * 1.8f, ia + up * 1.8f);
             }
         }
 
@@ -353,6 +360,55 @@ public partial class TrackBuilder : Node3D
         return false;
     }
 
+    // ------------------------------------------------------------------ hazards
+
+    private void BuildHazards()
+    {
+        int i = 0;
+        foreach (var spec in Definition.Hazards)
+        {
+            var hazard = Hazard.Create(spec, this, Mathf.PosMod(spec.At, 1f) * Length, i++);
+            AddChild(hazard);
+            Hazards.Add(hazard);
+        }
+    }
+
+    /// <summary>True if <paramref name="offset"/> is within a hazard's reach (plus <paramref name="margin"/>).</summary>
+    public bool NearHazard(float offset, float margin = 0f)
+    {
+        foreach (var h in Hazards)
+            if (NearAny(offset, [h.Offset], h.Reach + margin)) return true;
+        return false;
+    }
+
+    /// <summary>A ramp lip here would fling karts onto (or launch them from inside) a hazard.</summary>
+    private bool RampHitsHazard(float lip)
+    {
+        foreach (var h in Hazards)
+        {
+            float ahead = Mathf.PosMod(h.Offset - lip, Length);  // hazard this far past the lip
+            float behind = Mathf.PosMod(lip - h.Offset, Length); // lip this far past the hazard
+            if (ahead < RampFlight + h.Reach || behind < h.Reach + 10f) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Scenery and foliage stay off rails, cliffs and gantries.</summary>
+    private bool InHazardZone(Vector3 trackLocal)
+    {
+        foreach (var h in Hazards)
+            if (h.KeepsClear(trackLocal)) return true;
+        return false;
+    }
+
+    /// <summary>Wall segments to leave out (visually) so trains can run through.</summary>
+    private bool InWallGap(float offset)
+    {
+        foreach (var h in Hazards)
+            if (h is TrainCrossing && NearAny(offset, [h.Offset], TrainCrossing.TrainHalfWidth + 1f)) return true;
+        return false;
+    }
+
     private List<float> Occupied()
     {
         var taken = new List<float> { 0f };
@@ -379,7 +435,7 @@ public partial class TrackBuilder : Node3D
             {
                 if (offsets.Count >= Definition.AutoRamps) break;
                 if (c.Turn > 0.6f) break;
-                if (NearAny(c.Offset, taken, 40f) || NearAny(c.Offset, offsets, Length / 4f)) continue;
+                if (NearAny(c.Offset, taken, 40f) || NearAny(c.Offset, offsets, Length / 4f) || RampHitsHazard(c.Offset)) continue;
                 offsets.Add(c.Offset);
             }
         }
@@ -478,7 +534,7 @@ public partial class TrackBuilder : Node3D
     {
         var pads = new List<float> { 0f };
         foreach (float f in Definition.BoostPads) pads.Add(f * Length);
-        bool Clear(float o) => ClearOfRamps(o) && !NearAny(o, pads, 20f);
+        bool Clear(float o) => ClearOfRamps(o) && !NearAny(o, pads, 20f) && !NearHazard(o, 14f);
         for (float step = 0; step < Length / 2; step += 6f)
         {
             if (Clear(offset + step)) return Mathf.PosMod(offset + step, Length);
@@ -549,6 +605,7 @@ public partial class TrackBuilder : Node3D
             var pos = new Vector3(Mathf.Lerp(min.X, max.X, rng.NextSingle()), 0, Mathf.Lerp(min.Z, max.Z, rng.NextSingle()));
             var closest = Curve.GetClosestPoint(pos);
             if (new Vector2(closest.X - pos.X, closest.Z - pos.Z).Length() < clearance) continue;
+            if (InHazardZone(pos)) continue;
 
             float scale = 0.7f + rng.NextSingle() * 0.9f;
             var basis = Basis.Identity.Rotated(Vector3.Up, rng.NextSingle() * Mathf.Tau);
@@ -631,6 +688,7 @@ public partial class TrackBuilder : Node3D
                 p.Y = GroundY - sink;
                 var c = Curve.GetClosestPoint(p);
                 if (new Vector2(c.X - p.X, c.Z - p.Z).Length() < WallOffset + 1f) continue; // inside a bend: would be on the road
+                if (InHazardZone(p)) continue;
                 float s = minScale + rng.NextSingle() * (maxScale - minScale);
                 list.Add(new Transform3D(Basis.Identity.Rotated(Vector3.Up, rng.NextSingle() * Mathf.Tau).Scaled(new Vector3(s, s * 0.75f, s)), p));
             }

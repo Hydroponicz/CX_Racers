@@ -635,6 +635,13 @@ public partial class Kart : CharacterBody3D
 
     public void GiveShield(float seconds) => _shieldTimer = seconds;
 
+    /// <summary>A sideways or backward knock from the world (a train, a wrecking ball); fades out quickly.</summary>
+    public void Shove(Vector3 velocity)
+    {
+        _bump += new Vector3(velocity.X, 0, velocity.Z);
+        if (velocity.Dot(GlobalBasis.Z) > 0) _speed = Mathf.Min(_speed, 0f); // knocked backwards: stop driving into it
+    }
+
     public void StartDonationTrain(float seconds)
     {
         _starTimer = seconds;

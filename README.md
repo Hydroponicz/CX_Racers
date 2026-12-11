@@ -48,6 +48,41 @@ Drive through the floating **?** boxes to spin for an item. Karts near the back 
 
 Items can be turned off in Settings → Race.
 
+## Tracks
+
+| Track | Length | Hazards |
+|---|---|---|
+| Sunset Speedway | 0.85 km | — |
+| Pine Hills | 0.85 km | — |
+| Harbor Hairpins | 1.1 km | — |
+| Crater Loop | 1.0 km | — |
+| Neon Serpent | 1.2 km | — |
+| Live Studio | 0.85 km | — |
+| Railyard Run | 2.3 km | Two level crossings |
+| Canyon Express | 2.8 km | Three rock falls, a level crossing |
+| Volcano Vents (night) | 2.0 km | Four pairs of steam vents, a rock fall |
+| Demolition Downtown | 2.7 km | Three wrecking balls, a burst water main |
+| Timberline Rally | 2.7 km | Two rock falls, a hot spring, a level crossing |
+
+The long tracks run fewer laps than the Laps setting (3 laps becomes 2 on a 2–3 km track), so
+every race takes about the same time.
+
+**Hazards** all warn you first:
+- **Level crossing:** lights flash, the bell rings and the gates drop about 3.5 s before a freight
+  train rolls out of its shed. Get caught on the rails and you're spun out and knocked back. AI
+  drivers wait at the gates; you don't have to.
+- **Rock fall:** the cliff rumbles and puffs dust, then a boulder bounces over the wall and rolls
+  across the road.
+- **Steam vent / geyser:** a glowing grate in the road hisses, then blasts a column of steam that
+  throws you high into the air (you can trick off it). Vents come in pairs, one each side, taking turns.
+- **Wrecking ball:** swings across the road under a crane gantry. Time your run through the gap.
+
+Hazards are a list on each track in `scripts/Tracks/TrackLibrary.cs`
+(`Hazards = [new(HazardKind.TrainCrossing, 0.1f)]`, position as a fraction of the lap). Ramps and
+item boxes keep clear of them automatically. After changing a layout, run
+`godot --headless --path . -- --check-tracks`: it checks every track for overlapping sections,
+corners tighter than the road, and hazards with no room.
+
 ## Game loop
 
 Main menu → **track vote** (chat votes, streamer can override) → race (3-2-1-GO, laps, AI,
@@ -74,6 +109,7 @@ scripts/Core/                 Game (autoload), settings, input map, scene flow
 scripts/Streaming/            Twitch / Kick / YouTube chat clients, StreamHub (autoload), parsers
 scripts/Voting/               VoteSession: timed polls, one vote per viewer
 scripts/Tracks/               Track definitions + procedural track builder
+scripts/Tracks/Hazards/       Level crossings, rock falls, steam vents, wrecking balls
 scripts/Race/                 Kart physics, AI, camera, race rules, HUD, chat chaos
 scripts/Race/Items/           Item boxes, items, rockets/hammers/bombs, explosions
 scripts/Audio/                Sound effects, all synthesized in code

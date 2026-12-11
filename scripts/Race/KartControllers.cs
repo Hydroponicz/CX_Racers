@@ -85,6 +85,17 @@ public sealed class AiController : IKartController
         _driftGrace = _drifting ? _driftGrace - delta : 0.4;
         if (_drifting) throttle = Mathf.Max(throttle, 0.6f); // keep the power on through the slide
 
+        // Wait at a level crossing when the lights are flashing (stop short of the gates).
+        foreach (var hazard in _track.Hazards)
+        {
+            if (!hazard.AiShouldStop) continue;
+            float toStop = Mathf.PosMod(hazard.Offset - hazard.AiStopShort - offset, _track.Length);
+            if (toStop > 90f) continue; // behind us, or far away
+            float stopping = 3f + speed * speed / 60f; // brakes manage ~35 m/s², leave some slack
+            if (toStop < stopping) { throttle = speed > 1f ? -1f : 0f; _drifting = false; }
+            else if (toStop < stopping + 25f) throttle = Mathf.Min(throttle, 0.35f); // roll up to the gates
+        }
+
         return new KartInput
         {
             Throttle = throttle,

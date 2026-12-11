@@ -34,6 +34,8 @@ public partial class RaceManager : Node3D
     /// <summary>Dev options (see Main): the AI drives the player's kart / the player gets an item at GO.</summary>
     public static bool DevAutopilot;
     public static ItemKind DevGiveItem;
+    /// <summary>Dev: park a camera beside this hazard (index into the track's hazards), -1 = off.</summary>
+    public static int DevHazardCam = -1;
 
     public event Action<IReadOnlyList<RaceResult>> RaceCompleted;
     public event Action QuitRequested;
@@ -73,11 +75,11 @@ public partial class RaceManager : Node3D
     {
         var settings = Game.Instance.Settings;
         var rng = Game.Instance.Rng;
-        _laps = settings.Laps;
-
         Track = new TrackBuilder();
         AddChild(Track);
         Track.Build(_definition);
+        _laps = LapsFor(Track.Length, settings.Laps);
+        foreach (var hazard in Track.Hazards) hazard.KartHit += OnHazardHit;
         foreach (var pad in Track.BoostPads)
             pad.BodyEntered += body =>
             {
@@ -168,6 +170,15 @@ public partial class RaceManager : Node3D
             _director.Setup(this, _camera);
             _director.Cut(_karts.FirstOrDefault(k => k.Viewer != null) ?? _karts[0], allowTrackside: false); // pole sitter or a viewer
             _director.FocusChanged += k => Hud?.SetWatching(k);
+        }
+
+        if (DevHazardCam >= 0 && DevHazardCam < Track.Hazards.Count)
+        {
+            var h = Track.Hazards[DevHazardCam];
+            var cam = new Camera3D { Fov = 60, Current = true };
+            AddChild(cam);
+            var eye = h.ToGlobal(new Vector3(-h.Side * 24f, 11f, 30f));
+            cam.LookAtFromPosition(eye, h.GlobalPosition + Vector3.Up * 2f);
         }
 
         Hud = new RaceHud();
@@ -373,6 +384,8 @@ public partial class RaceManager : Node3D
         _results = _ordered.Select((k, i) => new RaceResult(
             i + 1, k.RacerName, k.IsPlayer, k.Finished ? k.FinishTime : null, k.Viewer?.Platform)
             { Note = AwardRaceXp(k, i + 1) }).ToList();
+        if (DevAutopilot)
+            foreach (var r in _results) GD.Print($"[result] {r.Place}. {r.Name} {(r.Time.HasValue ? r.Time.Value.ToString("0.0") : "DNF")}");
         Game.Instance.SaveProfiles();
         foreach (var k in _karts) k.ControlsEnabled = false;
         Hud.ShowResults(_results);
@@ -435,6 +448,37 @@ public partial class RaceManager : Node3D
     }
 
     // ---- items ----
+
+    /// <summary>
+    /// The lap setting is tuned for ~1 km tracks; the long ones run fewer laps so a race takes
+    /// about the same time everywhere (a 2.5 km track at 3 laps becomes 2).
+    /// </summary>
+    public static int LapsFor(float trackLength, int setting)
+    {
+        if (trackLength <= 1500f) return setting;
+        return Mathf.Max(1, Mathf.RoundToInt(setting * 1500f / trackLength));
+    }
+
+    private void OnHazardHit(Kart kart, Tracks.Hazards.Hazard hazard)
+    {
+        if (DevAutopilot) GD.Print($"[hazard] {kart.RacerName} hit by {hazard.Label} at {_raceTime:0.0}s");
+        _director?.Notify(kart, 3f);
+        if (kart == Focus) _camera.AddShake(hazard is Tracks.Hazards.Geyser ? 0.2f : 0.6f);
+        string what = hazard switch
+        {
+            Tracks.Hazards.TrainCrossing => "got flattened by the train 🚂",
+            Tracks.Hazards.RockFall => "got bonked by a boulder 🪨",
+            Tracks.Hazards.Geyser => "got launched by a geyser 💨",
+            Tracks.Hazards.WreckingBall => "got smashed by the wrecking ball 💥",
+            _ => $"got caught by {hazard.Label}",
+        };
+        if (kart.IsPlayer)
+            Hud.Flash(hazard is Tracks.Hazards.Geyser ? "WHOOSH!" : $"{hazard.Label.ToUpperInvariant()}!", new Color("ff922b"), 1.2);
+        else if (kart == Focus && AutoMode)
+            Hud.Flash($"{kart.RacerName} {what}", new Color("ff922b"), 1.6);
+        if (kart.Viewer != null || kart.IsPlayer)
+            Hud.AddChatLine($"[color=#ffa94d]{UiKit.EscapeBbcode(kart.RacerName)} {what}[/color]");
+    }
 
     private void OnItemBox(ItemBox box, Kart kart)
     {

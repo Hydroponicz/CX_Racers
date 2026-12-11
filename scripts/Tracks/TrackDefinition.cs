@@ -1,3 +1,4 @@
+using CXRacers.Tracks.Hazards;
 using Godot;
 
 namespace CXRacers.Tracks;
@@ -30,6 +31,9 @@ public sealed class TrackDefinition
 
     /// <summary>How many ramps to place automatically when <see cref="Ramps"/> is empty.</summary>
     public int AutoRamps = 2;
+
+    /// <summary>Track hazards (train crossings, rock falls, geysers, wrecking balls), placed by lap fraction.</summary>
+    public HazardSpec[] Hazards = [];
 
     public Color RoadColor = new("3a3d46");
     public Color GroundColor = new("4f8a3c");
